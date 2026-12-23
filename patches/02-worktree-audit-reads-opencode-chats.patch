@@ -1,0 +1,46 @@
+diff --git a/pstack/skills/poteto-mode/scripts/worktree-audit.sh b/pstack/skills/poteto-mode/scripts/worktree-audit.sh
+index 47e08919..9bcf979d 100755
+--- a/pstack/skills/poteto-mode/scripts/worktree-audit.sh
++++ b/pstack/skills/poteto-mode/scripts/worktree-audit.sh
+@@ -74,6 +74,30 @@ slug=$(printf '%s' "$main_wt" | sed 's#^/##; s#/#-#g')
+ transcripts="$HOME/.cursor/projects/$slug/agent-transcripts"
+ now=$(date +%s)
+ 
++# OpenCode keeps chats in one SQLite file. Read it directly and read-only:
++# exporting chats through the background service can stall the user's sessions.
++chat_db=""
++if command -v opencode >/dev/null 2>&1; then
++	chat_db=$(opencode debug paths 2>/dev/null | awk '$1 == "db" {sub(/^db +/, ""); print}')
++	sqlite3 -readonly "$chat_db" 'SELECT data, time_updated, time_created FROM session_message LIMIT 1; SELECT data, time_updated, time_created FROM session_part LIMIT 1; SELECT directory, time_updated FROM session_v2 LIMIT 1' >/dev/null 2>&1 \
++		|| { chat_db=""; echo "warn: could not read OpenCode chats; LAST_CHAT may miss some" >&2; }
++fi
++
++# Unix time of the newest OpenCode chat in the last two weeks that ran in the
++# worktree or named a path in it. Prompts are in session_message, and replies
++# and tool calls in session_part. An older chat never changes a bucket.
++opencode_last_chat() {
++	local wt=${1//\'/\'\'}
++	sqlite3 -readonly "$chat_db" "SELECT coalesce(max(t), 0) / 1000 FROM (
++		SELECT max(time_updated) AS t FROM session_v2 WHERE directory = '$wt' OR instr(directory, '$wt/') = 1
++		UNION ALL
++		SELECT max(time_updated) FROM (
++			SELECT data, time_updated, time_created FROM session_message
++			UNION ALL SELECT data, time_updated, time_created FROM session_part
++		) WHERE time_created > ($now - 14 * 86400) * 1000
++			AND (instr(data, '$wt/') OR instr(data, '$wt\"') OR instr(data, '$wt\\')))"
++}
++
+ echo "# base: $base"
+ printf "SIZE\tAGE\tMERGED\tDIRTY\tREMOTE\tPR\tLAST_CHAT\tBUCKET\tWORKTREE\n"
+ 
+@@ -117,6 +141,10 @@ git worktree list --porcelain | awk '/^worktree /{print $2}' | while read -r wt;
+ 		if [ -n "$f" ]; then last_ts=$(echo "$f" | awk '{print $1}')
+ 			last=$(fmt_day "$last_ts" 2>/dev/null); fi
+ 	fi
++	if [ -n "$chat_db" ]; then
++		if ! ts=$(opencode_last_chat "$wt"); then echo "warn: could not search OpenCode chats for $wt; check it by hand" >&2
++		elif [ "$ts" -gt "$last_ts" ]; then last_ts=$ts; last=$(fmt_day "$ts"); fi
++	fi
+ 	recent=$([ "$last_ts" -gt 0 ] 2>/dev/null && [ $(( (now - last_ts) / 86400 )) -le 4 ] && echo yes || echo no)
+ 
+ 	case "$dirty" in wip:*) bucket=hold-wip ;; *)

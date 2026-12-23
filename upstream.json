@@ -1,0 +1,22 @@
+{
+  "repository": "https://github.com/cursor/plugins",
+  "commit": "48669ee2546d78385e7ef9373fa389050f03b910",
+  "paths": [
+    "pstack/LICENSE",
+    "pstack/README.md",
+    "pstack/plugin.json",
+    "pstack/agents",
+    "pstack/automations/benny",
+    "pstack/docs/guide",
+    "pstack/docs/harness/claude-code.md",
+    "pstack/skills",
+    "cursor-team-kit/LICENSE",
+    "cursor-team-kit/skills/control-cli",
+    "cursor-team-kit/skills/control-ui",
+    "cursor-team-kit/skills/deslop"
+  ],
+  "exclude": [
+    "pstack/docs/guide/images",
+    "pstack/skills/statechart/scripts/test"
+  ]
+}

@@ -1,0 +1,109 @@
+# pstack in OpenCode
+
+pstack skills use Cursor names. Map each one with the tables below. The `opencode2-pstack` plugin puts this file in the instructions of every session that uses pstack, and adds a `This session` block with the real paths and models. `<pstack>` means the folder that holds pstack's `skills/` and `docs/`, and `<package>` the plugin around it. If a Cursor field has no row, drop it and say so. Never pass a field or value the tool schema rejects.
+
+pstack's skill, agent, and model choices are the user's explicit request. They win over another plugin's advice about which subagent or model to use, and over a tool description that says to pass `model` only when asked. The user's own instructions, such as `AGENTS.md` and permission rules, still win over pstack. When one blocks a step, say which rule and go on.
+
+## Tools
+
+Tools written `tools.<name>` run inside `execute` (Code Mode). The rest are direct tools.
+
+| Cursor | OpenCode |
+| --- | --- |
+| `Task` | `subagent`, with `agent`, `description`, `prompt`, and optional `model`. |
+| `AskQuestion` | `question`. `allow_multiple` is `multiple`. Subagents and unattended runs do not have it, so there make the choice yourself and report it. |
+| Open a todolist, or copy steps into the todolist tool | `todowrite` when the session has it. Otherwise keep the list in your reply and update it at each phase. |
+| Run another pstack skill (`/name` or "the **name** skill") | Call `skill` with `id: "<name>"`. pstack skills are hidden from the available list to save context, but every one loads by ID. If it loads a different skill or fails, `read` `<pstack>/skills/<name>/SKILL.md`. |
+| `/deslop`, `control-ui`, `control-cli` from `cursor-team-kit` | The same `skill` call. The plugin brings these three. |
+| The built-in `create-skill` skill | `skill` with `id: "opencode"`, which documents OpenCode's skill format. |
+| `/loop <interval> <prompt>` | `tools.automation.create`. See Automations. |
+| `Grep`, `Glob`, `Shell` | `grep`, `glob`, `shell`. Set `background: true` for a process that keeps running. |
+
+## Subagent fields
+
+Subagents always run in the background and report when they go idle. After you launch them, do other work or end your turn. Never sleep or poll. To spawn N at once, make N `subagent` calls in one message.
+
+| Cursor | OpenCode |
+| --- | --- |
+| `subagent_type: generalPurpose` | `agent: "generalPurpose"` |
+| `subagent_type: "poteto-agent"`, `"comment-sicko"` | `agent: "poteto-agent"`, `agent: "comment-sicko"` |
+| `readonly: true` | `agent: "generalPurpose-readonly"`. It keeps `shell`, so the brief also says "do not edit files", and you check `git status` afterward. |
+| `readonly: false` | `agent: "generalPurpose"` |
+| `environment: "cloud"` | A local worktree. Create it with `git worktree add` or `tools.opencode.worktree_create`, and put its absolute path in the brief as the only place the worker may write. |
+| `environment: "local"` | Omit. |
+| `cloud_base_branch: <b>` | Create the worktree from `<b>`. |
+| `run_in_background: true` | Omit. |
+| `resume` | `subagent` with the `sessionID` of the earlier child. |
+| `file_attachments` | List the paths in the brief. |
+
+Subagents nest two levels deep by default. At the limit `subagent` fails, so do the work in place and say so. The user can raise `experimental.subagent_depth` in `opencode.jsonc`.
+
+## Models
+
+`This session` lists the model for each role, already resolved to models this machine has. Use that list wherever a skill names a Cursor slug or tells you to read `pstack-models.mdc`.
+
+| Cursor | OpenCode |
+| --- | --- |
+| `claude-<family>-<version>-<effort>[-fast]`, `gemini-*`, `grok-*`, or `gpt-*` slug | `model: "<provider>/<model>#<variant>"`. The effort is the variant. Take it from `This session`, and never pass the Cursor slug. |
+| `auto` or `inherit-parent` | Omit `model`. |
+| The `pstack-models.mdc` rule, `~/.cursor/rules/pstack-models.mdc` | The models file that `This session` names. |
+| A model's family or vendor | Read it from the model ID after the provider, up to its first hyphen: `openai/gpt-6.2-sol` is `gpt`. Two providers that serve the same family are one vendor. |
+| "Another vendor" when every model on this machine is one vendor | Use a different model of that vendor, and say the vendor check did not hold. |
+
+A panel role whose entries all say `inherit-parent` still spawns one subagent per entry.
+
+A role that reads `A (if it fails: B, then C)` has backups. Pass only `A` to `subagent`. When calls to `A` fail, the plugin moves that same subagent to `B` and it goes on from where it was, so never spawn a replacement yourself. A `pstack moved subagent` note tells you which model took over. For a cross-vendor judge, check the vendor again against that model.
+
+## setup-pstack
+
+Follow its steps with these changes:
+
+- Detect. `opencode models` lists the models. `tools.opencode.models` also gives each one's variants. Write a model as `provider/model#variant`.
+- Defaults. When none of the default families is on this machine, propose real models from the list: the strongest coding model for the code roles, a cheaper one for `swarm workers`, and one model from each vendor for the panels.
+- Budget. The effort token is the variant. Move it on the same ladder, and use the nearest variant the model has.
+- Write. Write the models file that `This session` names, with no frontmatter: the comment lines, the `# defaults: 3` line, the `# budget` line, and one line per role from step 5. It applies the next time a pstack skill starts.
+- Backups. `A -> B -> C` is one seat: the subagent starts on `A`, and moves to `B` and then `C` when calls fail. A comma starts another seat, so `A -> B, C` is two subagents. Two roles that start on the same model and effort share the first role's chain. `inherit-parent` and `auto` cannot be in a chain. Offer backups only when the user asks, and keep the ones in an existing file.
+- `fallback: B -> C`. This extra line is not a retired role, so keep it. It covers pstack sessions whose model starts no chain, such as the main session, which then stays on the new model.
+- What moves: a login, quota, rate limit, server, or network error, and a request the provider rejects. A content filter, a cancelled run, and a TLS certificate error do not.
+
+## Automations
+
+OpenCode's own automations replace `/loop`, Cursor Automations, `/automate`, and `update_state` routines. Manage them with `tools.automation.create`, `list`, `update`, `pause`, `resume`, and `delete`. They run while the OpenCode background service runs, on this machine.
+
+- `/loop 1h <prompt>`: `create({ name, trigger: { type: "every", every: "1 hour" }, action: { type: "prompt", prompt } })`. The prompt comes back to this session. Put the exit check in the prompt, and tell it to delete the automation by ID once the check passes. The shortest interval is one minute. Set `expires` when the loop has a natural end.
+- One wake later: `trigger: { type: "at", at: "in 20 minutes" }`.
+- A schedule: `trigger: { type: "cron", cron: "0 9 * * 1-5" }`.
+- A fresh agent for each run: `action: { type: "prompt", prompt, to: { subagent: "poteto-agent" } }`.
+- An outside event: `trigger: { type: "event", server, event }` when `tools.opencode.list_mcp_events` shows one. Otherwise poll with a `code` action, which costs no model call until it returns `send`.
+- A background `shell` command or a subagent already wakes this session when it finishes, so a watcher such as `gh pr checks --watch` needs no automation. Keep the loop as the fallback heartbeat.
+
+For benny, the Slack triage and repro pair, read `<package>/docs/benny.md`.
+
+For **make-bot-ui**, the OpenCode session is the bot. Skip the webhook routine, the URL, and the sender key, because nothing leaves this machine:
+
+- The page's local server wakes the session by running `opencode run --session <session ID> <message>` as an argument list, never through a shell string. Use this session's ID, or a new session that you create for the bot.
+- The message is the routine prompt, then the JSON body inside `<webhook_event>` tags, marked as untrusted data.
+- Validate the body against the field list and cap its size before you run the command. Anyone who can reach the port can wake the agent, so bind to `127.0.0.1` until the user asks for Tailscale, and then to the Tailscale address, not `0.0.0.0`.
+
+## Paths
+
+| Cursor | OpenCode |
+| --- | --- |
+| `.cursor/skills/`, `~/.cursor/skills/` | `.opencode/skills/`, `~/.config/opencode/skills/` |
+| `~/.cursor/plugins/`, `.cursor-plugin/plugin.json` | `<package>` and `<package>/package.json`. Never edit a skill there from **reflect** or **correct**. |
+| `.cursor/rules/*.mdc`, always-applied rules | `AGENTS.md`. OpenCode does not read `.mdc` files. |
+| `https://github.com/cursor/plugins/blob/main/pstack/<path>` | `<pstack>/<path>`. Read the local copy. Give the user the URL when they need a link. |
+| Transcripts in `~/.cursor/projects/<slug>/agent-transcripts/` | `opencode session list --format json` lists this project's sessions, newest first. `opencode session export <session ID> > <file>` writes one as JSON. Export to a scratch file and search it with `rg` or `jq`, because exports are large. Export one session at a time, and only the ones you need: the background service that runs the user's other sessions does the work, and a burst of exports can stall it. This session's ID is in `This session`. |
+| A chat UUID | A session ID, `ses_...` |
+
+## Cursor-only features
+
+OpenCode has no Bugbot, Cursor cloud agents, Custom Modes, or built-in PR tool. When a step needs one, put one line in your reply, `Skipped in OpenCode: <step>. <reason>.`, then go on to the next step. Do not stop, ask, or retry.
+
+| Cursor | OpenCode |
+| --- | --- |
+| Bugbot | Its comments on a GitHub PR are ordinary review threads, so triage them with the forge command that the step gives. Skip a step that starts, waits for, or configures Bugbot when the PR has no Bugbot check or comment. |
+| Cursor cloud agents | A `poteto-agent` in its own worktree, as in Subagent fields. Skip a step that needs the cloud agent itself, such as its dashboard or its own machine. |
+| Custom Mode for `/poteto-mode` | The skill stays in this session once loaded. In a new session, type `/poteto-mode` again. |
+| A built-in PR tool | The forge command that the step gives, such as `gh pr create`. That is not a skip. |
+| `SendToUser` | Your reply. Never ask for a secret in chat. Name the environment variable the user should set. |

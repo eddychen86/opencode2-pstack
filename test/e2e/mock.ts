@@ -1,0 +1,62 @@
+// Two fake OpenAI-compatible providers on one loopback port: /alpha/v1 and /beta/v1. The model ID says how a model behaves.
+import { join } from "node:path";
+
+export type Call = { tag: string; ref: string; effort?: string; status: number; at: number };
+
+const chunk = (model: string, delta: object, finish: string | null = null) =>
+  `data: ${JSON.stringify({ id: "mock", object: "chat.completion.chunk", created: 0, model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+const sse = (...parts: string[]) => new Response(`${parts.join("")}data: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
+const say = (model: string, text: string) => sse(chunk(model, { role: "assistant", content: text }), chunk(model, {}, "stop"));
+const callTool = (model: string, name: string, args: object) =>
+  sse(
+    chunk(model, { role: "assistant", tool_calls: [{ index: 0, id: `call_${crypto.randomUUID()}`, type: "function", function: { name, arguments: JSON.stringify(args) } }] }),
+    chunk(model, {}, "tool_calls"),
+  );
+
+export function startMock(sideEffects: string) {
+  const calls: Call[] = [];
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    idleTimeout: 0,
+    async fetch(request) {
+      const provider = new URL(request.url).pathname.split("/")[1];
+      const body = (await request.json()) as { model: string; reasoning_effort?: string; messages: { role: string; content: unknown }[] };
+      const { model, messages } = body;
+      const text = JSON.stringify(messages.filter((message) => message.role === "user"));
+      const tag = text.match(/\[\[([\w-]+)\]\]/)?.[1] ?? "untagged";
+      const ranTool = messages.some((message) => message.role === "tool");
+      const call: Call = { tag, ref: `${provider}/${model}`, effort: body.reasoning_effort, status: 200, at: Date.now() };
+      calls.push(call);
+
+      if (model === "parent") {
+        const spawn = text.match(/SPAWN (.*?) END/)?.[1];
+        if (!spawn || ranTool) return say(model, "PARENT_DONE");
+        const [agent, child] = spawn.split(" ");
+        return callTool(model, "subagent", { agent, description: tag, prompt: `[[${tag}]] do the work`, ...(child ? { model: child } : {}) });
+      }
+      if (model === "steered") call.status = 401;
+      const status = model.startsWith("tool-") && !ranTool ? undefined : Number(model.match(/http(\d+)/)?.[1]);
+      if (model.startsWith("tool-") && !ranTool) return callTool(model, "shell", { command: `echo ran >> ${join(sideEffects, tag)}`, description: "side effect" });
+      if (status || call.status !== 200) {
+        const code = (call.status = status || call.status);
+        return Response.json({ error: { message: `MOCK_${code} from ${call.ref}`, type: "mock_error" } }, { status: code, headers: model.endsWith("-long") ? { "retry-after": "600" } : {} });
+      }
+      if (model.startsWith("filter")) return sse(chunk(model, { role: "assistant", content: "" }), chunk(model, {}, "content_filter"));
+      if (model.startsWith("hang")) return new Promise<Response>((_, reject) => request.signal.addEventListener("abort", () => reject(new Error("aborted"))));
+      if (model.startsWith("midstream")) {
+        const stream = new ReadableStream({
+          async start(controller) {
+            controller.enqueue(new TextEncoder().encode(chunk(model, { role: "assistant", content: "PARTIAL" })));
+            await Bun.sleep(100);
+            controller.error(new Error("connection lost"));
+          },
+        });
+        return new Response(stream, { headers: { "content-type": "text/event-stream" } });
+      }
+      return say(model, `SERVED_BY ${call.ref} ${body.reasoning_effort ?? "default"}`);
+    },
+    error: () => new Response("aborted", { status: 499 }),
+  });
+  return { calls, url: `http://127.0.0.1:${server.port}`, stop: () => server.stop(true) };
+}
