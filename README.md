@@ -11,10 +11,40 @@ This is an unofficial port. It is not made or endorsed by Cursor, by pstack's au
 Needs OpenCode 2.6 or later.
 
 ```sh
-opencode plugin add opencode2-pstack@latest
+opencode plugin add github:eddychen86/opencode2-pstack
 ```
 
-Then type `/poteto-mode` with a task, or `/poteto-help` to ask what fits.
+It stays on the version you installed. `opencode plugin update` gets a newer one.
+
+### Add it by hand
+
+Put the same name at the end of `plugins` in `~/.config/opencode/opencode.jsonc`, or in a project's `opencode.jsonc` to use it only there. OpenCode downloads it when it loads the config.
+
+```jsonc
+{
+  "plugins": ["github:eddychen86/opencode2-pstack"]
+}
+```
+
+To run it from a local copy instead, clone it, install its dependencies, and use the folder's absolute path as the entry:
+
+```sh
+git clone https://github.com/eddychen86/opencode2-pstack.git
+cd opencode2-pstack
+npm install --omit=dev
+```
+
+```jsonc
+{
+  "plugins": ["/absolute/path/to/opencode2-pstack"]
+}
+```
+
+If the commands do not show up, run `opencode service restart`. That stops running sessions.
+
+### Start
+
+Type `/poteto-mode` with a task, or `/poteto-help` to ask what fits.
 
 If another plugin registers a skill with the same name, such as `reflect`, keep `opencode2-pstack` last in `plugins`. Do not load it next to another copy of pstack.
 

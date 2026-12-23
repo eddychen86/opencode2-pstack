@@ -11,10 +11,40 @@
 需要 OpenCode 2.6 以上。
 
 ```sh
-opencode plugin add opencode2-pstack@latest
+opencode plugin add github:eddychen86/opencode2-pstack
 ```
 
-安裝後輸入 `/poteto-mode` 加上任務即可開始；不確定該用哪個 skill，就用 `/poteto-help` 詢問。
+安裝後會停在當下的版本，要更新請執行 `opencode plugin update`。
+
+### 手動新增
+
+在 `~/.config/opencode/opencode.jsonc` 的 `plugins` 最後加上同樣的名稱；只想在某個專案使用，就加在該專案的 `opencode.jsonc`。OpenCode 載入設定時會自動下載。
+
+```jsonc
+{
+  "plugins": ["github:eddychen86/opencode2-pstack"]
+}
+```
+
+如果想從本機的副本執行，先 clone 並安裝相依套件，再填入資料夾的絕對路徑：
+
+```sh
+git clone https://github.com/eddychen86/opencode2-pstack.git
+cd opencode2-pstack
+npm install --omit=dev
+```
+
+```jsonc
+{
+  "plugins": ["/absolute/path/to/opencode2-pstack"]
+}
+```
+
+如果沒有出現指令，請執行 `opencode service restart`，這會中斷執行中的 session。
+
+### 開始使用
+
+輸入 `/poteto-mode` 加上任務即可開始；不確定該用哪個 skill，就用 `/poteto-help` 詢問。
 
 如果其他 plugin 註冊了同名的 skill（例如 `reflect`），請把 `opencode2-pstack` 放在 `plugins` 的最後。不要和另一份 pstack 同時載入。
 
