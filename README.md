@@ -206,7 +206,7 @@ They do not judge the work of a real model.
 bun scripts/sync-upstream.ts <cursor/plugins checkout> <commit>
 ```
 
-Tested on macOS with OpenCode 2.6.0 and 2.6.7.
+Tested on macOS and Linux with OpenCode 2.6.0 and 2.6.7.
 
 ## License
 

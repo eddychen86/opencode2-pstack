@@ -206,7 +206,7 @@ bun run check
 bun scripts/sync-upstream.ts <cursor/plugins 的本機 clone> <commit>
 ```
 
-已在 macOS 上以 OpenCode 2.6.0 和 2.6.7 測試。
+已在 macOS 和 Linux 上以 OpenCode 2.6.0 和 2.6.7 測試。
 
 ## 授權
 
