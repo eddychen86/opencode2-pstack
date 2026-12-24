@@ -14,7 +14,18 @@
 opencode plugin add github:eddychen86/opencode2-pstack
 ```
 
-安裝後會停在當下的版本，要更新請執行 `opencode plugin update`。
+### 更新
+
+安裝後會停在當下的版本。要更新時，請在同一個資料夾依序執行：
+
+```sh
+opencode plugin list    # 重複執行，直到出現 opencode2-pstack
+opencode plugin update
+```
+
+少了第一步，`update` 可能會誤報 `No plugin updates available`，因為它不會等 plugins 載入完。這是 [OpenCode 的已知問題](https://github.com/anomalyco/opencode/issues/54654)。
+
+想自動更新，請把 `plugins` 裡的名稱改成 `github:eddychen86/opencode2-pstack#main`。OpenCode 會在啟動時和每 24 小時檢查一次，並安裝 `main` 上的最新內容。
 
 ### 手動新增
 

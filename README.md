@@ -14,7 +14,18 @@ Needs OpenCode 2.6 or later.
 opencode plugin add github:eddychen86/opencode2-pstack
 ```
 
-It stays on the version you installed. `opencode plugin update` gets a newer one.
+### Update
+
+The plugin stays on the version you installed. To get a newer one, run these in the same folder:
+
+```sh
+opencode plugin list    # repeat until it shows opencode2-pstack
+opencode plugin update
+```
+
+Without the first step, `update` can wrongly say `No plugin updates available`, because it does not wait for the plugins to load. That is [a known OpenCode bug](https://github.com/anomalyco/opencode/issues/54654).
+
+To update automatically, change the entry in `plugins` to `github:eddychen86/opencode2-pstack#main`. OpenCode then checks at startup and every 24 hours, and installs whatever is on `main`.
 
 ### Add it by hand
 
