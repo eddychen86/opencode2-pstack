@@ -1,5 +1,4 @@
 // Runs the plugin in a private OpenCode server against fake providers. No real model is called.
-// "connection lost" in the output comes from the broken-stream case and is not a failure.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

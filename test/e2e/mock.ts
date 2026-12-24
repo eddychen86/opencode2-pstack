@@ -81,7 +81,7 @@ export function startMock(sideEffects: string) {
           async start(controller) {
             controller.enqueue(new TextEncoder().encode(chunk(model, { role: "assistant", content: "PARTIAL" })));
             await Bun.sleep(100);
-            controller.error(new Error("connection lost"));
+            controller.error(); // Drops the connection. With a reason, Bun would print it like a failed test.
           },
         });
         return new Response(stream, { headers: { "content-type": "text/event-stream" } });
