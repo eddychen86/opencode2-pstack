@@ -2,7 +2,7 @@
 // OPENCODE_BIN tests another OpenCode release. KEEP=1 keeps the folder, with server.log in it.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 export const PACKAGE = resolve(import.meta.dir, "../..");
 const INSTALLED = join(homedir(), ".opencode/bin/opencode");
@@ -13,7 +13,10 @@ export function createHome(config: object, files: Record<string, string> = {}) {
   const project = join(home, "project");
   const configDir = join(home, "config", "opencode");
   for (const dir of [project, configDir]) mkdirSync(dir, { recursive: true });
-  for (const [name, text] of Object.entries({ "config/opencode/opencode.json": JSON.stringify(config), ...files })) writeFileSync(join(home, name), text);
+  for (const [name, text] of Object.entries({ "config/opencode/opencode.json": JSON.stringify(config), ...files })) {
+    mkdirSync(dirname(join(home, name)), { recursive: true });
+    writeFileSync(join(home, name), text);
+  }
   const env = {
     HOME: home,
     PATH: process.env.PATH!,
@@ -57,6 +60,7 @@ export async function startOpenCode({ home, project, env, remove }: ReturnType<t
   }
   return {
     api,
+    home,
     project,
     /** GET for the project's location. */
     here: (path: string) => api("GET", `${path}?${here}`),

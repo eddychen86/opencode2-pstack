@@ -1,20 +1,26 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Plugin, Skill } from "@opencode/plugin";
+import type { CommandDefinition } from "@opencode/plugin/promise/command";
 import { parse as parseYaml } from "yaml";
 import { findChain, fromRef, isModelFailure, ownDelay, type Route, shouldMove, toRef } from "./fallback.ts";
 import { type AvailableModel, FALLBACK, findProblems, parseRoles, resolveChain } from "./models.ts";
+import { loadedSkills, resumeNote } from "./resume.ts";
 
 const PACKAGE = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PSTACK = join(PACKAGE, "vendor/pstack");
 const ENTRY = "pstack";
+const RESUME = "pstack-resume";
 const READONLY = "generalPurpose-readonly";
 const AGENTS = ["poteto-agent", "comment-sicko"];
 const MODELS_FILE = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "opencode", "pstack-models.md");
 
-type Source = { id: string; path: string; description: string; hidden: boolean; body: string };
+/** OpenCode keeps one skill per ID, and the user's own skill folders win. The prefix keeps pstack's `tdd` apart from theirs. */
+const PREFIX = "pstack-";
+
+type Source = { id: string; name: string; path: string; description: string; hidden: boolean; body: string };
 
 function parseMarkdown(path: string) {
   const text = readFileSync(path, "utf8");
@@ -24,11 +30,11 @@ function parseMarkdown(path: string) {
 
 function skillsIn(dir: string): Source[] {
   return readdirSync(dir)
-    .filter((id) => existsSync(join(dir, id, "SKILL.md")))
-    .map((id) => {
-      const path = join(dir, id, "SKILL.md");
+    .filter((name) => existsSync(join(dir, name, "SKILL.md")))
+    .map((name) => {
+      const path = join(dir, name, "SKILL.md");
       const { head, body } = parseMarkdown(path);
-      return { id, path, body, description: String(head.description), hidden: head["disable-model-invocation"] === true };
+      return { id: PREFIX + name, name, path, body, description: String(head.description), hidden: head["disable-model-invocation"] === true };
     });
 }
 
@@ -68,26 +74,19 @@ export default Plugin.define({
       return `Role models. ${origin}\n\n${lines.join("\n")}${report}`;
     }
 
-    // Folders that hold pstack's own files. Reading them must not stop an unattended run on a permission prompt.
-    const folders = new Set([`${PACKAGE}/*`]);
-
-    /** Skills already installed under OpenCode's own skill folders win over the plugin's, so their copies count too. */
-    async function trustInstalledCopies() {
-      const known = folders.size;
-      for (const item of (await ctx.skill.list()).data) {
-        if (byId.get(item.id)?.body === item.content.trim() && !item.path.startsWith(`${PACKAGE}/`)) folders.add(`${dirname(item.path)}/*`);
-      }
-      if (folders.size > known) await ctx.agent.reload();
-    }
+    /** Command names that another skill or command already has. pstack's version of those gets the prefix. */
+    let taken = new Set<string>();
+    const commandName = (name: string) => (taken.has(name) ? PREFIX + name : name);
 
     async function activate(sessionID: string) {
-      await trustInstalledCopies();
+      const renamed = [...taken].sort().map((name) => `\`/${commandName(name)}\``);
       const session = [
         "## This session",
         "",
         `- \`<package>\` is \`${PACKAGE}\`. \`<pstack>\` is \`${PSTACK}\`. poteto-mode is \`${join(PSTACK, "skills/poteto-mode/SKILL.md")}\`.`,
         `- This session's ID is \`${sessionID}\`.`,
         `- The models file is \`${MODELS_FILE}\`.`,
+        ...(renamed.length ? [`- Another skill or command has the short name, so tell the user to run pstack's version as ${renamed.join(", ")}.`] : []),
         "",
         await models(),
       ].join("\n");
@@ -140,44 +139,66 @@ export default Plugin.define({
       }
       for (const { id } of editor.list()) {
         editor.update(id, (agent) => {
-          for (const resource of folders) agent.permissions.push({ action: "external_directory", resource, effect: "allow" });
+          // Reading pstack's own files must not stop an unattended run on a permission prompt.
+          agent.permissions.push({ action: "external_directory", resource: `${PACKAGE}/*`, effect: "allow" });
         });
       }
     });
 
-    await ctx.command.transform((editor) => {
-      for (const skill of skills) {
-        editor.add({
-          name: skill.id,
-          description: skill.description,
-          execute: async ({ sessionID, prompt, delivery }) => {
-            const text = `/${skill.id} ${prompt.text}`.trim();
-            const registered = (await ctx.skill.list()).data.find((item) => item.id === skill.id);
-            // Another source can own the ID, such as oh-my-opencode-slim's `reflect`. Then point at pstack's file.
-            if (registered?.content.trim() !== skill.body) {
-              await activate(sessionID);
-              const pointer = `Read ${skill.path} and follow it. It is pstack's ${skill.id} skill. Do not load that ID with the skill tool.`;
-              await ctx.session.prompt({ ...prompt, sessionID, delivery, text: `${text}\n\n${pointer}` });
-              return;
-            }
-            const attached = [...(prompt.skills ?? []), { id: Skill.ID.make(skill.id) }];
-            await ctx.session.prompt({ ...prompt, sessionID, delivery, text, skills: attached });
-          },
-        });
+    const commands: CommandDefinition[] = skills.map((skill) => ({
+      name: skill.name,
+      description: skill.description,
+      execute: async ({ sessionID, prompt, delivery }) => {
+        const attached = [...(prompt.skills ?? []), { id: Skill.ID.make(skill.id) }];
+        await ctx.session.prompt({ ...prompt, sessionID, delivery, text: `/${skill.name} ${prompt.text}`.trim(), skills: attached });
+      },
+    }));
+    commands.push({
+      name: "loop",
+      description: "Repeat a prompt in this session on an interval until its check passes, such as /loop 1h babysit PR 12",
+      execute: async ({ sessionID, prompt, delivery }) => {
+        await activate(sessionID);
+        const text = `/loop ${prompt.text}`.trim();
+        const how =
+          "Start this loop with `tools.automation.create`, as the Automations section of the pstack instructions says. " +
+          "With no interval, pick one that fits what the loop waits for. With no prompt, list this project's automations. " +
+          "Then run the first iteration now, and reply with the automation's ID, its interval, and the check that ends it.";
+        await ctx.session.prompt({ ...prompt, sessionID, delivery, text: `${text}\n\n${how}` });
+      },
+    });
+
+    /** An installed copy of the same pstack skill is not a clash. */
+    const isForeign = (skill: Source, installed?: { content: string }) => installed !== undefined && installed.content.trim() !== skill.body;
+
+    async function findTaken() {
+      const installed = new Map((await ctx.skill.list()).data.map((item) => [item.id as string, item]));
+      const registered = new Map((await ctx.command.list()).data.map((item) => [item.name, item]));
+      const names = skills.filter((skill) => isForeign(skill, installed.get(skill.name))).map((skill) => skill.name);
+      for (const { name, description } of commands) {
+        const current = registered.get(name);
+        if (current && current.description !== description) names.push(name);
       }
-      editor.add({
-        name: "loop",
-        description: "Repeat a prompt in this session on an interval until its check passes, such as /loop 1h babysit PR 12",
-        execute: async ({ sessionID, prompt, delivery }) => {
-          await activate(sessionID);
-          const text = `/loop ${prompt.text}`.trim();
-          const how =
-            "Start this loop with `tools.automation.create`, as the Automations section of the pstack instructions says. " +
-            "With no interval, pick one that fits what the loop waits for. With no prompt, list this project's automations. " +
-            "Then run the first iteration now, and reply with the automation's ID, its interval, and the check that ends it.";
-          await ctx.session.prompt({ ...prompt, sessionID, delivery, text: `${text}\n\n${how}` });
-        },
-      });
+      return new Set(names);
+    }
+
+    taken = await findTaken();
+    await ctx.command.transform((editor) => {
+      for (const command of commands) editor.add({ ...command, name: commandName(command.name) });
+    });
+
+    // The user's own skills and commands load after plugins do, and can change while OpenCode runs.
+    const stop = new AbortController();
+    async function followNames() {
+      for await (const event of ctx.event.subscribe({ signal: stop.signal })) {
+        if (event.type !== "skill.updated" && event.type !== "command.updated") continue;
+        const next = await findTaken();
+        if (next.size === taken.size && [...next].every((name) => taken.has(name))) continue;
+        taken = next;
+        await ctx.command.reload();
+      }
+    }
+    followNames().catch((error) => {
+      if (!stop.signal.aborted) console.error(`[opencode2-pstack] no longer follows skill names: ${error}`);
     });
 
     await ctx.session.hook("prompt", async ({ sessionID, prompt }) => {
@@ -225,12 +246,29 @@ export default Plugin.define({
       });
     });
 
-    await ctx.tool.hook("execute.before", async ({ tool, input, sessionID }) => {
-      const { id, path } = (input ?? {}) as { id?: unknown; path?: unknown };
-      const usesPstack =
-        (tool === "skill" && typeof id === "string" && byId.has(id)) ||
-        (tool === "read" && typeof path === "string" && basename(path).endsWith(".md") && path.startsWith(`${PACKAGE}/`));
-      if (usesPstack && !(await active(sessionID))) await activate(sessionID);
+    await ctx.tool.hook("execute.before", async (event) => {
+      const { tool, sessionID } = event;
+      const { id, path } = (event.input ?? {}) as { id?: unknown; path?: unknown };
+      if (tool === "skill" && typeof id === "string") {
+        // pstack's own text says "the **how** skill". Load pstack's, unless the user has another skill with that ID.
+        const skill = byId.get(PREFIX + id);
+        const installed = skill && (await ctx.skill.list()).data.find((item) => item.id === id);
+        const own = skill && !isForeign(skill, installed) ? skill.id : id;
+        if (own !== id) event.input = { ...(event.input as object), id: own };
+        if (byId.has(own) && !(await active(sessionID))) await activate(sessionID);
+      }
+      const isOwnFile = tool === "read" && typeof path === "string" && path.endsWith(".md") && path.startsWith(`${PACKAGE}/`);
+      if (isOwnFile && !(await active(sessionID))) await activate(sessionID);
     });
+
+    // A compaction replaces the text of loaded skills with a summary. This entry stays in every later request.
+    await ctx.session.hook("compaction", async ({ sessionID }) => {
+      const entries = await ctx.session.instructions.entry.list({ sessionID });
+      const earlier = String(entries.find((entry) => entry.key === RESUME)?.value ?? "");
+      const loaded = loadedSkills(await ctx.session.context({ sessionID }), skills, earlier);
+      if (loaded.length) await ctx.session.instructions.entry.put({ sessionID, key: RESUME, value: resumeNote(loaded) });
+    });
+
+    return () => stop.abort();
   },
 });

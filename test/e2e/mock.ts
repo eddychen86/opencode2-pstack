@@ -1,7 +1,37 @@
 // Two fake OpenAI-compatible providers on one loopback port: /alpha/v1 and /beta/v1. The model ID says how a model behaves.
 import { join } from "node:path";
 
-export type Call = { tag: string; ref: string; effort?: string; status: number; at: number };
+export type Call = { tag: string; ref: string; effort?: string; status: number; at: number; messages: string };
+
+/** OpenCode rejects a compaction summary that does not follow its template. */
+const SUMMARY = `## Objective
+- Fix the bug
+
+## Requirements
+- (none)
+
+## Decisions
+- (none)
+
+## Work State
+### Completed
+- (none)
+
+### Active
+- The fix
+
+### Blocked
+- (none)
+
+## Next Move
+1. Write the fix
+
+## Relevant Files
+- (none)
+
+## Important Context
+- (none)
+`;
 
 const chunk = (model: string, delta: object, finish: string | null = null) =>
   `data: ${JSON.stringify({ id: "mock", object: "chat.completion.chunk", created: 0, model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
@@ -26,9 +56,11 @@ export function startMock(sideEffects: string) {
       const text = JSON.stringify(messages.filter((message) => message.role === "user"));
       const tag = text.match(/\[\[([\w-]+)\]\]/)?.[1] ?? "untagged";
       const ranTool = messages.some((message) => message.role === "tool");
-      const call: Call = { tag, ref: `${provider}/${model}`, effort: body.reasoning_effort, status: 200, at: Date.now() };
+      const call: Call = { tag, ref: `${provider}/${model}`, effort: body.reasoning_effort, status: 200, at: Date.now(), messages: JSON.stringify(messages) };
       calls.push(call);
 
+      if (JSON.stringify(messages.at(-1)).includes("<template>")) return say(model, SUMMARY);
+      if (model.startsWith("skill-")) return ranTool ? say(model, "LOADED") : callTool(model, "skill", { id: model.slice("skill-".length) });
       if (model === "parent") {
         const spawn = text.match(/SPAWN (.*?) END/)?.[1];
         if (!spawn || ranTool) return say(model, "PARENT_DONE");

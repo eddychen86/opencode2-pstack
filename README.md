@@ -46,18 +46,110 @@ If the commands do not show up, run `opencode service restart`. That stops runni
 
 Type `/poteto-mode` with a task, or `/poteto-help` to ask what fits.
 
-If another plugin registers a skill with the same name, such as `reflect`, keep `opencode2-pstack` last in `plugins`. Do not load it next to another copy of pstack.
+### When a name is taken
+
+A pstack skill never replaces one of yours, because its ID is always `pstack-<name>`. Commands keep the short name, such as `/how`. When another skill or command already has that name, pstack's becomes `/pstack-<name>`, and it changes back when the other one is gone. To attach a skill inside a prompt, type `@pstack-<name>`.
+
+Do not load this plugin next to another copy of pstack.
 
 ## What you get
 
-- Every pstack skill as a command, such as `/poteto-mode`, `/how`, `/arena`, and `/interrogate`, plus `deslop`, `control-ui`, and `control-cli` from cursor-team-kit.
+- 66 skills, each with a command: all 63 from pstack, plus `deslop`, `control-ui`, and `control-cli` from cursor-team-kit. [See the list](#skills).
 - The subagents `poteto-agent`, `comment-sicko`, `generalPurpose`, and `generalPurpose-readonly`.
 - `/loop` and Benny on OpenCode's own automations.
 - [An adapter](./docs/adapter.md) that maps Cursor's names to OpenCode's. It joins the instructions only in sessions that use pstack.
+- A note after each compaction that names the skills to load again, so a long run stays in poteto-mode.
 
 Steps that need a Cursor-only feature, such as Bugbot or cloud agents, are skipped with a one-line note.
 
-The plugin lets agents reach its own folder, and any skill folder that holds an identical pstack skill, without a permission prompt. Its own subagents cannot ask you questions, and the read-only one cannot edit files or start subagents. It changes no other permission.
+The plugin lets agents reach its own folder without a permission prompt. Its own subagents cannot ask you questions, and the read-only one cannot edit files or start subagents. It changes no other permission.
+
+## Skills
+
+### Start
+
+| Command | What it does |
+| --- | --- |
+| `/poteto-mode` | Picks a playbook for your task and works through it with checks |
+| `/poteto-help` | Answers questions about pstack and points to the right skill |
+| `/setup-pstack` | Chooses the model and effort for each role |
+| `/figure-it-out` | Designs a playbook for large work that no other one fits |
+
+### Understand
+
+| Command | What it does |
+| --- | --- |
+| `/how` | Explains how code works, and where new code belongs |
+| `/why` | Finds the reasons and history behind a decision, with sources |
+| `/teach` | Combines `how` and `why` into one plain explanation |
+| `/recall` | Rebuilds your recent context from sessions and live state |
+| `/ketchup` | Shows what changed since your last message, and what waits for you |
+| `/ketchup-video` | The same, with a short subtitled video |
+| `/bro` | Says the last message again in plain words |
+| `/in-your-own-words` | Says back what it thinks your goal and problem are |
+
+### Shape and design
+
+| Command | What it does |
+| --- | --- |
+| `/sharpen` | Makes a task deeper, not bigger, and rewrites the prompt |
+| `/reframe` | Teaches the expert words for your idea, and rewrites it with them |
+| `/architect` | Sketches types, signatures, and modules before code |
+| `/arena` | Runs several attempts at one task and merges the best parts |
+
+### Test and review
+
+| Command | What it does |
+| --- | --- |
+| `/interrogate` | Has several models try to break a change or a design |
+| `/blast-radius` | Finds what a change could break elsewhere, by running real code |
+| `/tdd` | Writes the failing test first |
+| `/benchmark-checklist` | Checks a performance measurement before you trust it |
+| `/create-verification-skill` | Writes a project skill that drives your app as a user does |
+| `/maintain-verification-skill` | Keeps that skill in line with the app |
+| `/create-formal-verification-skill` | Writes a project skill that formally verifies the riskiest code |
+| `/maintain-formal-verification-skill` | Keeps that verification in line with the code |
+| `/statechart` | Checks a TLA+ model or a Lean 4 proof, and draws it |
+
+### Run more at once, or for longer
+
+| Command | What it does |
+| --- | --- |
+| `/swarm` | Splits work over parallel subagents and returns one report |
+| `/show-me-your-work` | Logs each decision with its evidence, for you to review later |
+| `/loop` | Repeats a prompt on an interval until its check passes |
+
+### Write and clean up
+
+| Command | What it does |
+| --- | --- |
+| `/unslop` | Removes AI habits from any writing |
+| `/technical-writing` | Applies a technical writing standard to docs |
+| `/no-comments` | Removes needless code comments |
+| `/no-prose` | Replaces written rules for agents with code, types, lints, and tests |
+| `/typescript-best-practices` | Guides work on TypeScript files |
+| `/deslop` | Cleans AI habits out of a diff |
+
+### Learn from sessions
+
+| Command | What it does |
+| --- | --- |
+| `/reflect` | Turns lessons from this session into skill edits |
+| `/correct` | Finds repeated agent mistakes in a repository and makes them impossible |
+| `/automate-me` | Writes a personal skill from the way you work |
+
+### Control apps and automate
+
+| Command | What it does |
+| --- | --- |
+| `/control-ui` | Drives and inspects a web, IDE, or Electron UI |
+| `/control-cli` | Drives and profiles an interactive CLI or TUI |
+| `/make-bot-ui` | Builds a local page whose buttons wake an agent session |
+| `/setup-benny` | Sets up Benny, which triages and reproduces Slack bug reports |
+| `/triage-issue-reports` | Benny's triage step, run by its automation |
+| `/reproduce-and-fix-issues` | Benny's repro step, run by its automation |
+
+Another 24 commands start with `/principle-`, such as `/principle-fix-root-causes`. Other skills load them when they need one. [The guide](./vendor/pstack/docs/guide/08-principles.md) explains each.
 
 ## Models and backups
 
@@ -96,6 +188,17 @@ bun run check
 ```
 
 `check` runs the type check, the unit tests, and the end-to-end tests. Those start a private OpenCode server with fake providers, so they call no real model and leave your config alone. They also pack the plugin and install it from a local registry. Set `OPENCODE_BIN` to test another OpenCode release.
+
+The end-to-end tests cover:
+
+| Area | What they check |
+| --- | --- |
+| Install | The packed plugin installs, and every command loads its own skill |
+| Backups | 15 cases, such as a login error, a rate limit, a broken stream, a cancelled run, and a main session |
+| Names | Your skills and commands stay yours, also when you add or remove one while OpenCode runs |
+| Compaction | Later requests name the skills to load again, also after a second compaction |
+
+They do not judge the work of a real model.
 
 `vendor/` is generated, so do not edit it. To change a pstack file, add a patch to `patches/`. To move to a newer pstack:
 

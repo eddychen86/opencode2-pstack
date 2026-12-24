@@ -6,7 +6,7 @@ OpenCode runs benny as two automations on this machine. This file replaces the C
 
 | Cursor | OpenCode |
 | --- | --- |
-| Copy the pack to `.cursor/automations/benny/`, enable pstack in `.cursor/settings.json`, and check project scope | Skip all three. The plugin registers `triage-issue-reports` and `reproduce-and-fix-issues`, and every run on this machine can load them with `skill`. |
+| Copy the pack to `.cursor/automations/benny/`, enable pstack in `.cursor/settings.json`, and check project scope | Skip all three. The plugin registers `pstack-triage-issue-reports` and `pstack-reproduce-and-fix-issues`, and every run on this machine can load them with `skill`. |
 | `.cursor/benny/` | `.opencode/benny/` in the target repository |
 | `/automate`, its draft table, and the Automations editor | Show the user both automations, get a clear yes, then call `tools.automation.create` once for each. Use `update` for one that exists. `list` first, so you never make a duplicate. |
 | Cursor Slack actions | The tools of a Slack MCP server that the user connected. Put their exact names in `slack.read_action` and `slack.thread_post_action`. |
@@ -38,7 +38,7 @@ tools.automation.create({
       return {
         state: { last: next.ts },
         send: {
-          prompt: "Load the triage-issue-reports skill with the skill tool and follow it for this run. Configuration: " + args.config + ". Trigger: " + JSON.stringify(trigger),
+          prompt: "Load the pstack-triage-issue-reports skill with the skill tool and follow it for this run. Configuration: " + args.config + ". Trigger: " + JSON.stringify(trigger),
           to: { subagent: "poteto-agent" },
         },
       };

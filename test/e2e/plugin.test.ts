@@ -79,7 +79,7 @@ test.each(skills)("/%s loads its skill and the adapter", async (name) => {
   await opencode.api("POST", `/api/session/${id}/command`, { name, text: "hello" });
   await opencode.api("POST", `/api/experimental/session/${id}/wait`);
   const messages = await opencode.api("GET", `/api/session/${id}/message`);
-  expect(messages.find((message: any) => message.type === "user").skills.map((skill: any) => skill.id)).toEqual([name]);
+  expect(messages.find((message: any) => message.type === "user").skills.map((skill: any) => skill.id)).toEqual([`pstack-${name}`]);
   const [entry] = await opencode.api("GET", `/api/experimental/session/${id}/instructions/entries`);
   expect(entry.value).toStartWith("# pstack in OpenCode");
   expect(entry.value).toContain(join("node_modules", manifest.name, "vendor/pstack"));
