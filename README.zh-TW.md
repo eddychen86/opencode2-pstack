@@ -55,11 +55,11 @@ npm install --omit=dev
 
 ### 開始使用
 
-輸入 `/poteto-mode` 加上任務即可開始；不確定該用哪個 skill，就用 `/poteto-help` 詢問。
+輸入 `/pstack:poteto-mode` 加上任務即可開始；不確定該用哪個 skill，就用 `/pstack:poteto-help` 詢問。
 
-### 名稱重複時
+### 名稱
 
-pstack 的 skill ID 一律是 `pstack-<名稱>`，所以不會蓋掉你自己的 skill。指令平常使用短名稱，例如 `/how`；如果已有同名的 skill 或指令，pstack 的指令會改成 `/pstack-<名稱>`，對方移除後會自動改回來。要在提示中附加 skill，請輸入 `@pstack-<名稱>`。
+這個 plugin 的指令和 skill 一律以 `pstack:` 開頭，例如 `/pstack:how`，所以不會蓋掉你自己的，也不會和其他工具混淆。輸入 `/pstack:` 即可尋找指令。要在提示中附加 skill，請輸入 `@pstack:<名稱>`。pstack 自己的文件（例如[指南](./vendor/pstack/docs/guide)）沒有寫前綴：文中的 `/how` 在這裡就是 `/pstack:how`。
 
 不要和另一份 pstack 同時載入。
 
@@ -67,11 +67,11 @@ pstack 的 skill ID 一律是 `pstack-<名稱>`，所以不會蓋掉你自己的
 
 - 66 個 skills，每個都有對應指令：pstack 全部 63 個，加上 cursor-team-kit 的 `deslop`、`control-ui`、`control-cli`。[查看清單](#skills)。
 - 子代理：`poteto-agent`、`comment-sicko`、`generalPurpose`、`generalPurpose-readonly`。
-- `/loop` 和 Benny 改用 OpenCode 內建的自動化。
+- `/pstack:loop` 和 Benny 改用 OpenCode 內建的自動化。
 - [Adapter](./docs/adapter.md) 會把 Cursor 的名稱對應到 OpenCode，只加入有使用 pstack 的 session。
 - 每次對話壓縮後，會提醒模型該重新載入哪些 skills，讓長時間任務維持在 poteto-mode。
 
-需要 Cursor 專屬功能（例如 Bugbot、雲端 agent）的步驟會略過，並附上一行說明。
+Cursor 專屬功能會盡量用 OpenCode 現有的功能重組，做不到的才略過，並附上一行說明。[查看運作方式](#運作方式)。
 
 Agent 存取 plugin 自己的資料夾時，不會跳出權限詢問。它的子代理不能向你提問，其中唯讀的那個也不能編輯檔案或啟動子代理。除此之外不會更改任何權限。
 
@@ -81,90 +81,90 @@ Agent 存取 plugin 自己的資料夾時，不會跳出權限詢問。它的子
 
 | 指令 | 用途 |
 | --- | --- |
-| `/poteto-mode` | 依任務挑選 playbook，邊做邊驗證 |
-| `/poteto-help` | 回答 pstack 的問題，並推薦適合的 skill |
-| `/setup-pstack` | 設定各角色使用的模型和推理等級 |
-| `/figure-it-out` | 沒有合適的 playbook 時，為大型工作設計一份 |
+| `/pstack:poteto-mode` | 依任務挑選 playbook，邊做邊驗證 |
+| `/pstack:poteto-help` | 回答 pstack 的問題，並推薦適合的 skill |
+| `/pstack:setup-pstack` | 設定各角色使用的模型和推理等級 |
+| `/pstack:figure-it-out` | 沒有合適的 playbook 時，為大型工作設計一份 |
 
 ### 理解
 
 | 指令 | 用途 |
 | --- | --- |
-| `/how` | 說明程式如何運作，以及新程式該放哪裡 |
-| `/why` | 找出決策的原因和歷史，並附來源 |
-| `/teach` | 結合 `how` 和 `why`，用白話完整說明 |
-| `/recall` | 從過往 session 和目前狀態整理近期脈絡 |
-| `/ketchup` | 說明你上次發言後的變化，以及等你決定的事 |
-| `/ketchup-video` | 同上，另附有字幕的短影片 |
-| `/bro` | 把上一則訊息改用白話再說一次 |
-| `/in-your-own-words` | 用自己的話重述你的目標和問題 |
+| `/pstack:how` | 說明程式如何運作，以及新程式該放哪裡 |
+| `/pstack:why` | 找出決策的原因和歷史，並附來源 |
+| `/pstack:teach` | 結合 `how` 和 `why`，用白話完整說明 |
+| `/pstack:recall` | 從過往 session 和目前狀態整理近期脈絡 |
+| `/pstack:ketchup` | 說明你上次發言後的變化，以及等你決定的事 |
+| `/pstack:ketchup-video` | 同上，另附有字幕的短影片 |
+| `/pstack:bro` | 把上一則訊息改用白話再說一次 |
+| `/pstack:in-your-own-words` | 用自己的話重述你的目標和問題 |
 
 ### 釐清與設計
 
 | 指令 | 用途 |
 | --- | --- |
-| `/sharpen` | 讓任務更深入而非更大，並改寫提示 |
-| `/reframe` | 教你這個想法的專業用語，並據此改寫描述 |
-| `/architect` | 寫程式前先規劃型別、介面和模組 |
-| `/arena` | 同一任務做出多個版本，再合併各自的優點 |
+| `/pstack:sharpen` | 讓任務更深入而非更大，並改寫提示 |
+| `/pstack:reframe` | 教你這個想法的專業用語，並據此改寫描述 |
+| `/pstack:architect` | 寫程式前先規劃型別、介面和模組 |
+| `/pstack:arena` | 同一任務做出多個版本，再合併各自的優點 |
 
 ### 測試與審查
 
 | 指令 | 用途 |
 | --- | --- |
-| `/interrogate` | 讓多個模型設法找出改動或設計的漏洞 |
-| `/blast-radius` | 實際執行程式，找出改動可能弄壞的其他地方 |
-| `/tdd` | 先寫會失敗的測試，再修改程式 |
-| `/benchmark-checklist` | 採信效能數據前，先檢查量測是否可靠 |
-| `/create-verification-skill` | 為專案產生 skill，像使用者一樣操作 app 來驗證 |
-| `/maintain-verification-skill` | 讓上述 skill 與 app 保持一致 |
-| `/create-formal-verification-skill` | 為專案產生 skill，對風險最高的程式做形式驗證 |
-| `/maintain-formal-verification-skill` | 讓上述驗證與程式保持一致 |
-| `/statechart` | 檢查 TLA+ 模型或 Lean 4 證明，並畫成圖 |
+| `/pstack:interrogate` | 讓多個模型設法找出改動或設計的漏洞 |
+| `/pstack:blast-radius` | 實際執行程式，找出改動可能弄壞的其他地方 |
+| `/pstack:tdd` | 先寫會失敗的測試，再修改程式 |
+| `/pstack:benchmark-checklist` | 採信效能數據前，先檢查量測是否可靠 |
+| `/pstack:create-verification-skill` | 為專案產生 skill，像使用者一樣操作 app 來驗證 |
+| `/pstack:maintain-verification-skill` | 讓上述 skill 與 app 保持一致 |
+| `/pstack:create-formal-verification-skill` | 為專案產生 skill，對風險最高的程式做形式驗證 |
+| `/pstack:maintain-formal-verification-skill` | 讓上述驗證與程式保持一致 |
+| `/pstack:statechart` | 檢查 TLA+ 模型或 Lean 4 證明，並畫成圖 |
 
 ### 並行與長時間執行
 
 | 指令 | 用途 |
 | --- | --- |
-| `/swarm` | 把工作分給多個並行子代理，彙整成一份報告 |
-| `/show-me-your-work` | 逐筆記錄決策和證據，方便事後檢查 |
-| `/loop` | 定時重複執行提示，直到檢查通過 |
+| `/pstack:swarm` | 把工作分給多個並行子代理，彙整成一份報告 |
+| `/pstack:show-me-your-work` | 逐筆記錄決策和證據，方便事後檢查 |
+| `/pstack:loop` | 定時重複執行提示，直到檢查通過 |
 
 ### 寫作與清理
 
 | 指令 | 用途 |
 | --- | --- |
-| `/unslop` | 去除文字中的 AI 腔 |
-| `/technical-writing` | 依技術寫作標準撰寫或審查文件 |
-| `/no-comments` | 移除不必要的程式註解 |
-| `/no-prose` | 把寫給 agent 的文字規則改成程式、型別、lint 和測試 |
-| `/typescript-best-practices` | 撰寫 TypeScript 時的準則 |
-| `/deslop` | 清理 diff 中的 AI 寫法 |
+| `/pstack:unslop` | 去除文字中的 AI 腔 |
+| `/pstack:technical-writing` | 依技術寫作標準撰寫或審查文件 |
+| `/pstack:no-comments` | 移除不必要的程式註解 |
+| `/pstack:no-prose` | 把寫給 agent 的文字規則改成程式、型別、lint 和測試 |
+| `/pstack:typescript-best-practices` | 撰寫 TypeScript 時的準則 |
+| `/pstack:deslop` | 清理 diff 中的 AI 寫法 |
 
 ### 從使用經驗改進
 
 | 指令 | 用途 |
 | --- | --- |
-| `/reflect` | 把這次 session 的心得寫回 skills |
-| `/correct` | 找出 agent 在專案中反覆犯的錯，並從根本防止 |
-| `/automate-me` | 依你的工作方式產生個人 skill |
+| `/pstack:reflect` | 把這次 session 的心得寫回 skills |
+| `/pstack:correct` | 找出 agent 在專案中反覆犯的錯，並從根本防止 |
+| `/pstack:automate-me` | 依你的工作方式產生個人 skill |
 
 ### 操作 app 與自動化
 
 | 指令 | 用途 |
 | --- | --- |
-| `/control-ui` | 操作並檢查網頁、IDE 或 Electron 介面 |
-| `/control-cli` | 操作並分析互動式 CLI 或 TUI |
-| `/make-bot-ui` | 建立本機頁面，按鈕可喚醒 agent session |
-| `/setup-benny` | 設定 Benny，用來分類並重現 Slack 的錯誤回報 |
-| `/triage-issue-reports` | Benny 的分類步驟，由自動化執行 |
-| `/reproduce-and-fix-issues` | Benny 的重現步驟，由自動化執行 |
+| `/pstack:control-ui` | 操作並檢查網頁、IDE 或 Electron 介面 |
+| `/pstack:control-cli` | 操作並分析互動式 CLI 或 TUI |
+| `/pstack:make-bot-ui` | 建立本機頁面，按鈕可喚醒 agent session |
+| `/pstack:setup-benny` | 設定 Benny，用來分類並重現 Slack 的錯誤回報 |
+| `/pstack:triage-issue-reports` | Benny 的分類步驟，由自動化執行 |
+| `/pstack:reproduce-and-fix-issues` | Benny 的重現步驟，由自動化執行 |
 
-另外有 24 個 `/principle-` 開頭的指令，例如 `/principle-fix-root-causes`，其他 skills 需要時會自動載入。各項原則請見[指南](./vendor/pstack/docs/guide/08-principles.md)。
+另外有 24 個 `/pstack:principle-` 開頭的指令，例如 `/pstack:principle-fix-root-causes`，其他 skills 需要時會自動載入。各項原則請見[指南](./vendor/pstack/docs/guide/08-principles.md)。
 
 ## 模型與備援
 
-執行 `/setup-pstack`，或自行編輯 `~/.config/opencode/pstack-models.md`：
+執行 `/pstack:setup-pstack`，或自行編輯 `~/.config/opencode/pstack-models.md`：
 
 ```
 bug-fix: anthropic/claude-opus-5-5#high -> openai/gpt-6.2-sol#high
@@ -191,6 +191,133 @@ fallback: openai/gpt-6.2-sol#medium
 - 使用者取消、內容過濾拒答時不會切換。TLS 憑證錯誤也不會，因為 OpenCode 不會把它交給 plugin 處理。
 - 如果其他 plugin（例如 oh-my-opencode-slim）已經換過模型，就不再介入。
 
+## 運作方式
+
+pstack 是為 Cursor 寫的：它的 skills 會要求模型使用 Cursor 的工具、模型和自動化。這個 plugin 不改寫那些 skills，而是幾乎原封不動地載入，再附上一份 [adapter](./docs/adapter.md)，告訴模型每個 Cursor 名稱在 OpenCode 裡對應什麼。光靠文字說明做不到的部分，就由 plugin 的程式處理。
+
+### 從 pstack 到 OpenCode
+
+```mermaid
+flowchart LR
+  subgraph package["套件內容"]
+    upstream["cursor/plugins<br/>固定在某個 commit"] --> vendor["vendor/<br/>pstack 的原始檔案"]
+    patches["patches/<br/>2 個小修改"] --> vendor
+    adapter["docs/adapter.md<br/>Cursor 名稱對應 OpenCode 名稱"]
+  end
+  yours["pstack-models.md<br/>你選的模型"]
+  vendor --> plugin(["opencode2-pstack"])
+  adapter --> plugin
+  yours --> plugin
+  subgraph opencode["OpenCode 裡"]
+    skills["66 個 skills<br/>pstack:*"]
+    commands["67 個指令<br/>/pstack:how、/pstack:loop 等"]
+    agents["4 個子代理"]
+    hooks["Hooks<br/>adapter、備援、壓縮"]
+  end
+  plugin --> skills
+  plugin --> commands
+  plugin --> agents
+  plugin --> hooks
+```
+
+### 執行指令時
+
+只有使用 pstack 的 session 才會加入 adapter，其他 session 不受影響。
+
+```mermaid
+sequenceDiagram
+  actor You as 你
+  participant Plugin as opencode2-pstack
+  participant Main as 主模型
+  participant Sub as 子代理
+  You->>Plugin: /pstack:how 登入是怎麼運作的？
+  Plugin->>Main: pstack:how skill，內容維持 pstack 原文
+  Plugin->>Main: adapter、實際路徑、各角色使用的模型
+  Note over Main: skill 寫的是 Task、generalPurpose、readonly<br/>adapter 對應到 subagent、generalPurpose-readonly
+  Main->>Sub: 用 OpenCode 自己的工具啟動
+  Plugin->>Sub: 子代理的 session 也會加入 adapter
+  Sub-->>Main: 調查結果
+  Main-->>You: 說明
+```
+
+### Cursor 專屬的部分
+
+skill 裡提到的每個 Cursor 名稱，會有三種處理方式：
+
+```mermaid
+flowchart TD
+  step["pstack 的步驟提到 Cursor 的東西"] --> has{"OpenCode 有什麼？"}
+  has -->|"有同樣的東西，<br/>只是名稱不同"| rename["換成 OpenCode 的名稱<br/>Task、AskQuestion、模型名稱、路徑"]
+  has -->|"沒有，但能用<br/>其他功能做到"| rebuild["用現有功能重組<br/>雲端 agent、/loop、Benny、Custom Mode"]
+  has -->|"完全沒有"| skip["略過該步驟，用一行說明，<br/>然後繼續<br/>設定 Bugbot、雲端儀表板"]
+```
+
+| 在 Cursor | 在 OpenCode | 差異 |
+| --- | --- | --- |
+| `claude-...-high` 這類模型名稱 | 你電腦上的同一個模型，寫成 `provider/model#variant` | 你沒有該模型時，沿用主 session 的模型 |
+| `/poteto-mode` 的 Custom Mode | skill 會留在 session 裡，壓縮後由提醒帶回來 | 開新 session 要重新輸入 `/pstack:poteto-mode` |
+| 雲端 agent | 在獨立 Git worktree 裡工作的 `poteto-agent` | 在你的電腦上執行，不在雲端 |
+| `/loop` 和 Automations | OpenCode 內建的自動化 | 只在 OpenCode 服務執行時運作 |
+| Benny 的 Slack 觸發和動作 | 用自動化透過你的 Slack MCP server 定時查看 | 需要自行連接該 server |
+| `/make-bot-ui` 的 webhook | 網頁的本機 server 執行 `opencode run --session` | 資料不會離開你的電腦 |
+| `~/.cursor` 裡的對話紀錄 | `opencode session export` | skills 讀的是 OpenCode 的 session，不是 Cursor 的 |
+| Cursor 的 pull request 工具 | `gh pr create` 這類指令 | 需要先安裝該指令 |
+| Bugbot | 仍會處理它在 GitHub pull request 上留下的留言 | 啟動或設定 Bugbot 的步驟會略過 |
+
+模型是把 adapter 當成指示來遵守，所以這些步驟的效果取決於你使用的模型。名稱、模型備援、權限和壓縮後的提醒，則由 plugin 的程式直接處理。
+
+### Loop 和 Benny
+
+兩者都使用 OpenCode 的自動化，在你的電腦上執行：
+
+```mermaid
+flowchart LR
+  loop["/pstack:loop 1h babysit PR 12"] --> every["自動化<br/>每小時一次"]
+  every --> same["在同一個 session<br/>執行工作"]
+  same --> done{"檢查通過？"}
+  done -->|"否"| every
+  done -->|"是"| remove["刪除自動化"]
+```
+
+```mermaid
+flowchart LR
+  slack["Slack 有<br/>新回報"] --> poll["自動化每分鐘查看<br/>沒有新回報就不呼叫模型"]
+  poll --> triage["分類<br/>啟動新的 poteto-agent"]
+  triage --> reply["在討論串回覆一次<br/>附上判斷結果"]
+  reply --> bug{"是 bug 或<br/>效能問題？"}
+  bug -->|"是"| repro["重現問題，需要你先啟用<br/>可能會開 draft pull request"]
+  bug -->|"否"| stop["結束"]
+```
+
+### 模型失敗時
+
+備援模型由你在[模型與備援](#模型與備援)設定。每次呼叫失敗後，plugin 會這樣判斷：
+
+```mermaid
+flowchart TD
+  fail["pstack session 的<br/>模型呼叫失敗"] --> kind{"是內容過濾，或你、<br/>其他 plugin 已換過模型？"}
+  kind -->|"是"| leave["不介入"]
+  kind -->|"否"| next{"有備援模型？"}
+  next -->|"沒有"| report["OpenCode 照常重試，<br/>最後回報錯誤"]
+  next -->|"有"| retry{"短時間內重試有用嗎？"}
+  retry -->|"有用：限流、<br/>伺服器錯誤、斷線"| again["用同一個模型再試<br/>總共最多 3 次"]
+  again -->|"仍然失敗"| move
+  retry -->|"沒用：登入、額度、<br/>請求被拒、要等很久"| move["同一個 session<br/>換到備援模型"]
+  move --> go["從失敗的那一步繼續<br/>並通知主 session"]
+```
+
+### 對話壓縮後
+
+session 變長時，OpenCode 會用摘要取代舊訊息，已載入的 skill 內容也會跟著消失：
+
+```mermaid
+flowchart LR
+  long["session 變長"] --> compact["OpenCode 寫成摘要<br/>skill 內容消失"]
+  compact --> note["plugin 加上提醒<br/>列出載入過的 skills"]
+  note --> reload["模型先重新載入<br/>poteto-mode"]
+  reload --> resume["依摘要繼續<br/>原本的工作"]
+```
+
 ## 開發
 
 ```sh
@@ -206,7 +333,7 @@ bun run check
 | --- | --- |
 | 安裝 | 打包後的 plugin 可以安裝，每個指令都載入自己的 skill |
 | 備援 | 15 種情境，例如登入錯誤、限流、串流中斷、使用者取消、主 session |
-| 名稱 | 你的 skills 和指令維持不變，在 OpenCode 執行中新增或移除也一樣 |
+| 名稱 | 每個指令都有前綴，你的同名 skills 和指令維持不變 |
 | 壓縮 | 之後的請求會列出該重新載入的 skills，第二次壓縮後也一樣 |
 
 這些測試不評估真實模型的工作品質。

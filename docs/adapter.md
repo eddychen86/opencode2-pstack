@@ -13,8 +13,9 @@ Tools written `tools.<name>` run inside `execute` (Code Mode). The rest are dire
 | `Task` | `subagent`, with `agent`, `description`, `prompt`, and optional `model`. |
 | `AskQuestion` | `question`. `allow_multiple` is `multiple`. Subagents and unattended runs do not have it, so there make the choice yourself and report it. |
 | Open a todolist, or copy steps into the todolist tool | `todowrite` when the session has it. Otherwise keep the list in your reply and update it at each phase. |
-| Run another pstack skill (`/name` or "the **name** skill") | Call `skill` with `id: "pstack-<name>"`. Every skill of this plugin has that prefix, so `pstack-tdd` is pstack's, and a plain `tdd` is another skill that the user installed. pstack skills are hidden from the available list to save context, but every one loads by ID. If one fails, `read` `<pstack>/skills/<name>/SKILL.md`. |
-| `/deslop`, `control-ui`, `control-cli` from `cursor-team-kit` | The same `skill` call, such as `id: "pstack-deslop"`. The plugin brings these three. |
+| Run another pstack skill (`/name` or "the **name** skill") | Call `skill` with `id: "pstack:<name>"`. Every skill of this plugin has that prefix, so `pstack:tdd` is pstack's, and a plain `tdd` is another skill that the user installed. pstack skills are hidden from the available list to save context, but every one loads by ID. If one fails, `read` `<pstack>/skills/<name>/SKILL.md`. |
+| A pstack command that you name to the user, such as `/how` or `/loop` | `/pstack:<name>`, such as `/pstack:how` or `/pstack:loop`. Every command of this plugin has the prefix, and the short name does not exist here. |
+| `/deslop`, `control-ui`, `control-cli` from `cursor-team-kit` | The same `skill` call, such as `id: "pstack:deslop"`. The plugin brings these three. |
 | The built-in `create-skill` skill | `skill` with `id: "opencode"`, which documents OpenCode's skill format. |
 | `/loop <interval> <prompt>` | `tools.automation.create`. See Automations. |
 | `Grep`, `Glob`, `Shell` | `grep`, `glob`, `shell`. Set `background: true` for a process that keeps running. |
@@ -104,6 +105,6 @@ OpenCode has no Bugbot, Cursor cloud agents, Custom Modes, or built-in PR tool. 
 | --- | --- |
 | Bugbot | Its comments on a GitHub PR are ordinary review threads, so triage them with the forge command that the step gives. Skip a step that starts, waits for, or configures Bugbot when the PR has no Bugbot check or comment. |
 | Cursor cloud agents | A `poteto-agent` in its own worktree, as in Subagent fields. Skip a step that needs the cloud agent itself, such as its dashboard or its own machine. |
-| Custom Mode for `/poteto-mode` | The skill stays in this session once loaded, and after a compaction a note here says which skills to load again. In a new session, type `/poteto-mode` again. |
+| Custom Mode for `/poteto-mode` | The skill stays in this session once loaded, and after a compaction a note here says which skills to load again. In a new session, type `/pstack:poteto-mode` again. |
 | A built-in PR tool | The forge command that the step gives, such as `gh pr create`. That is not a skip. |
 | `SendToUser` | Your reply. Never ask for a secret in chat. Name the environment variable the user should set. |

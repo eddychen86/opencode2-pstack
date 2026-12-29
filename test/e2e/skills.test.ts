@@ -1,6 +1,6 @@
 // Checks pstack next to skills and commands of the same name, and after a compaction.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startMock } from "./mock.ts";
@@ -27,7 +27,7 @@ beforeAll(async () => {
       },
     ),
   );
-  await until("pstack's tdd command", async () => (await commands()).has("pstack-tdd") || undefined);
+  await until("pstack's tdd command", async () => (await commands()).has("pstack:tdd") || undefined);
 }, 60_000);
 
 afterAll(async () => {
@@ -52,14 +52,14 @@ async function run(id: string, name: string, text: string) {
   await wait(id);
 }
 
-test("a name that the user or another plugin has stays theirs, and pstack's gets the prefix", async () => {
-  await until("pstack's why command", async () => (await commands()).has("pstack-why") || undefined);
+test("a name that the user or another plugin has stays theirs, and every pstack command has the prefix", async () => {
+  await until("the user's why command", async () => (await commands()).has("why") || undefined);
   const found = await commands();
   expect(found.has("tdd")).toBe(false);
   expect(found.get("why")).toBe("The user's own why.");
   expect(found.get("loop")).toBe("Another plugin's loop.");
-  expect(["pstack-tdd", "pstack-why", "pstack-loop", "how", "recall"].filter((name) => !found.has(name))).toEqual([]);
-  expect(["pstack-how", "pstack-recall"].filter((name) => found.has(name))).toEqual([]);
+  expect(["pstack:tdd", "pstack:why", "pstack:loop", "pstack:how", "pstack:recall"].filter((name) => !found.has(name))).toEqual([]);
+  expect(["how", "poteto-mode"].filter((name) => found.has(name))).toEqual([]);
 }, 30_000);
 
 test("the user's skill does not start pstack", async () => {
@@ -69,12 +69,12 @@ test("the user's skill does not start pstack", async () => {
   expect((await entries(id)).size).toBe(0);
 }, 30_000);
 
-test("the prefixed command loads pstack's skill, and the instructions name it", async () => {
+test("the prefixed command loads pstack's skill, and the instructions name the prefix", async () => {
   const id = await session();
-  await run(id, "pstack-tdd", "[[ours]] hello");
+  await run(id, "pstack:tdd", "[[ours]] hello");
   expect(lastRequest("ours")).toContain("vendor/pstack/skills/tdd");
   expect(lastRequest("ours")).not.toContain("USER_tdd");
-  expect((await entries(id)).get("pstack")).toContain("`/pstack-loop`, `/pstack-tdd`, `/pstack-why`");
+  expect((await entries(id)).get("pstack")).toContain("Every command of this plugin has the prefix");
 }, 30_000);
 
 test("a model that asks for a short name gets pstack's skill, unless the user has one", async () => {
@@ -91,16 +91,6 @@ test("a model that asks for a short name gets pstack's skill, unless the user ha
   expect(recall.request).toContain("vendor/pstack/skills/recall");
 }, 30_000);
 
-test("follows a skill that the user adds and removes while OpenCode runs", async () => {
-  const dir = join(opencode.home, ".agents/skills/teach");
-  expect((await commands()).has("teach")).toBe(true);
-  mkdirSync(dir);
-  writeFileSync(join(dir, "SKILL.md"), userSkill("teach"));
-  await until("the prefix", async () => ((await commands()).has("pstack-teach") && !(await commands()).has("teach")) || undefined);
-  rmSync(dir, { recursive: true });
-  await until("the short name", async () => ((await commands()).has("teach") && !(await commands()).has("pstack-teach")) || undefined);
-}, 60_000);
-
 test("after a compaction, every request says which skills to load again", async () => {
   const id = await session();
   const compact = async () => {
@@ -110,19 +100,19 @@ test("after a compaction, every request says which skills to load again", async 
     await wait(id);
   };
   const body = "# Poteto mode";
-  await run(id, "poteto-mode", "[[before]] hello");
-  await send(id, "[[before]] hello", [{ id: "pstack-how" }]);
+  await run(id, "pstack:poteto-mode", "[[before]] hello");
+  await send(id, "[[before]] hello", [{ id: "pstack:how" }]);
   expect(lastRequest("before")).toContain(body);
   await compact();
   for (const tag of ["after-1", "after-2"]) {
     await send(id, `[[${tag}]] hello`);
     expect(lastRequest(tag)).not.toContain(body);
-    expect(lastRequest(tag)).toContain("load `pstack-poteto-mode` with the `skill` tool");
-    expect(lastRequest(tag)).toContain("Loaded earlier: `pstack-how`.");
+    expect(lastRequest(tag)).toContain("load `pstack:poteto-mode` with the `skill` tool");
+    expect(lastRequest(tag)).toContain("Loaded earlier: `pstack:how`.");
   }
   await compact();
   await send(id, "[[after-3]] hello");
-  expect(lastRequest("after-3")).toContain("load `pstack-poteto-mode` with the `skill` tool");
+  expect(lastRequest("after-3")).toContain("load `pstack:poteto-mode` with the `skill` tool");
 }, 60_000);
 
 test("a compaction leaves a session without pstack alone", async () => {

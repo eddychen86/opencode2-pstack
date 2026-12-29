@@ -14,7 +14,7 @@ Cursor confirms the plugin is installed.
 
 In Claude Code, run `/plugin marketplace add cursor/plugins`, then `/plugin install pstack@cursor-plugins`. Claude Code prefixes plugin commands, so each command in this guide takes a `pstack:` prefix there, such as `/pstack:setup-pstack`, which writes its model rule to `~/.claude/rules/pstack-models.md`. The [Claude Code adapter](../harness/claude-code.md) covers the other differences.
 
-In OpenCode 2.6 or later, run `opencode plugin add github:eddychen86/opencode2-pstack`. Commands keep their plain names there, unless another skill or command has the name: then pstack's is `/pstack-<name>`. `/setup-pstack` writes its model file to `~/.config/opencode/pstack-models.md`. The [OpenCode adapter](../../../../docs/adapter.md) covers the other differences.
+In OpenCode 2.6 or later, run `opencode plugin add github:eddychen86/opencode2-pstack`. Each command in this guide takes a `pstack:` prefix there too, such as `/pstack:setup-pstack`, which writes its model file to `~/.config/opencode/pstack-models.md`. The [OpenCode adapter](../../../../docs/adapter.md) covers the other differences.
 
 ## Pick your models
 

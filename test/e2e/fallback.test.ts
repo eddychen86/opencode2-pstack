@@ -57,7 +57,7 @@ const session = (model: string) => {
   const [providerID, id] = model.split("/");
   return opencode.api("POST", "/api/session", { title: "test", location: { directory: opencode.project }, model: { providerID, id } });
 };
-const usePstack = (id: string, text: string) => opencode.api("POST", `/api/session/${id}/command`, { name: "unslop", text });
+const usePstack = (id: string, text: string) => opencode.api("POST", `/api/session/${id}/command`, { name: "pstack:unslop", text });
 
 /** A pstack session whose model calls `subagent` with this model, the way a pstack skill does. */
 async function spawn(tag: string, model: string) {

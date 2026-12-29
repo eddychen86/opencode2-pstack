@@ -9,7 +9,7 @@ type Message = {
   content?: unknown;
 };
 
-const MODE = "pstack-poteto-mode";
+const MODE = "pstack:poteto-mode";
 
 function loadedBy(message: Message): string[] {
   if (message.type === "user") return (message.skills ?? []).map((skill) => skill.id);

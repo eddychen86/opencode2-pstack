@@ -69,17 +69,18 @@ test("installs from a registry and loads under its own ID", async () => {
 
 test("registers every skill as a command and the agents as subagents", async () => {
   const commands = (await opencode.here("/api/command")).map((item: any) => item.name);
-  expect([...skills, "loop"].filter((name) => !commands.includes(name))).toEqual([]);
+  expect([...skills, "loop"].filter((name) => !commands.includes(`pstack:${name}`))).toEqual([]);
+  expect([...skills, "loop"].filter((name) => commands.includes(name))).toEqual([]);
   const agents = (await opencode.here("/api/agent")).filter((item: any) => item.mode === "subagent").map((item: any) => item.id);
   expect(["poteto-agent", "comment-sicko", "generalPurpose", "generalPurpose-readonly"].filter((id) => !agents.includes(id))).toEqual([]);
 }, 60_000);
 
-test.each(skills)("/%s loads its skill and the adapter", async (name) => {
+test.each(skills)("/pstack:%s loads its skill and the adapter", async (name) => {
   const { id } = await opencode.api("POST", "/api/session", { title: name, location: { directory: opencode.project } });
-  await opencode.api("POST", `/api/session/${id}/command`, { name, text: "hello" });
+  await opencode.api("POST", `/api/session/${id}/command`, { name: `pstack:${name}`, text: "hello" });
   await opencode.api("POST", `/api/experimental/session/${id}/wait`);
   const messages = await opencode.api("GET", `/api/session/${id}/message`);
-  expect(messages.find((message: any) => message.type === "user").skills.map((skill: any) => skill.id)).toEqual([`pstack-${name}`]);
+  expect(messages.find((message: any) => message.type === "user").skills.map((skill: any) => skill.id)).toEqual([`pstack:${name}`]);
   const [entry] = await opencode.api("GET", `/api/experimental/session/${id}/instructions/entries`);
   expect(entry.value).toStartWith("# pstack in OpenCode");
   expect(entry.value).toContain(join("node_modules", manifest.name, "vendor/pstack"));
