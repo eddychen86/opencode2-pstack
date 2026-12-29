@@ -70,10 +70,26 @@ Follow its steps with these changes:
 - Detect. `opencode models` lists the models. `tools.opencode.models` also gives each one's variants. Write a model as `provider/model#variant`.
 - Defaults. When none of the default families is on this machine, propose real models from the list: the strongest coding model for the code roles, a cheaper one for `swarm workers`, and one model from each vendor for the panels.
 - Budget. The effort token is the variant. Move it on the same ladder, and use the nearest variant the model has.
-- Write. Write the models file that `This session` names, with no frontmatter: the comment lines, the `# defaults: 3` line, the `# budget` line, and one line per role from step 5. It applies the next time a pstack skill starts.
-- Backups. `A -> B -> C` is one seat: the subagent starts on `A`, and moves to `B` and then `C` when calls fail. A comma starts another seat, so `A -> B, C` is two subagents. Two roles that start on the same model and effort share the first role's chain. `inherit-parent` and `auto` cannot be in a chain. Offer backups only when the user asks, and keep the ones in an existing file.
-- `fallback: B -> C`. This extra line is not a retired role, so keep it. It covers pstack sessions whose model starts no chain, such as the main session, which then stays on the new model.
+- Write. The models file that `This session` names is JSONC with named presets, not a rule. Its shape is below. Ask which preset to write, and offer the current one, the other names in the file, and a new name. Change only that preset, and keep every other preset, setting, and comment. With a new name, ask whether it becomes the default. It applies the next time a pstack skill starts, or at once with `/pstack:preset <name>`.
+- Current state. When the file does not exist but `pstack-models.md` in the same folder does, that is the file of an earlier version. Take its roles as the current choices, `A -> B` chains included, and write them as the preset `default`. Then tell the user that the old file no longer counts, and leave it there.
+- `# defaults` and `# budget`. The file has no `# defaults` line. Write the budget as a comment in the preset, `// budget: medium (high)`.
+- Backups. A `model` list is one seat: the subagent starts on the first model, and moves to the next one when calls fail. A role with a list of seats starts one subagent per seat. Two roles that start on the same model and effort share the first role's chain. `inherit-parent` and `auto` cannot be in a chain. Offer backups only when the user asks, and keep the ones in an existing file.
+- `fallback`. This extra role is not a retired one, so keep it. It covers pstack sessions whose model starts no chain, such as the main session, which then stays on the new model.
 - What moves: a login, quota, rate limit, server, or network error, and a request the provider rejects. A content filter, a cancelled run, and a TLS certificate error do not.
+
+```jsonc
+{
+  "preset": "default", // for sessions where the user has not chosen one
+  "presets": {
+    "default": {
+      // budget: medium (high)
+      "bug-fix": { "model": [{ "id": "provider/model", "variant": "high" }, { "id": "provider/backup", "variant": "high" }] },
+      "arena runners": [{ "model": "provider/model#high" }, { "model": "other/model#high" }]
+    },
+    "cheap": { "extends": "default", "bug-fix": { "model": "provider/small#medium" } }
+  }
+}
+```
 
 ## Automations
 

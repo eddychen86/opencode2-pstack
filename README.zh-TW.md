@@ -84,6 +84,7 @@ Agent 存取 plugin 自己的資料夾時，不會跳出權限詢問。它的子
 | `/pstack:poteto-mode` | 依任務挑選 playbook，邊做邊驗證 |
 | `/pstack:poteto-help` | 回答 pstack 的問題，並推薦適合的 skill |
 | `/pstack:setup-pstack` | 設定各角色使用的模型和推理等級 |
+| `/pstack:preset` | 選擇目前 session 使用哪一組模型 preset |
 | `/pstack:figure-it-out` | 沒有合適的 playbook 時，為大型工作設計一份 |
 
 ### 理解
@@ -164,24 +165,54 @@ Agent 存取 plugin 自己的資料夾時，不會跳出權限詢問。它的子
 
 ## 模型與備援
 
-執行 `/pstack:setup-pstack`，或自行編輯 `~/.config/opencode/pstack-models.md`：
+執行 `/pstack:setup-pstack`，或自行編輯 `~/.config/opencode/opencode2-pstack.jsonc`。檔案裡可以有一或多組 preset，每組各自設定每個角色的模型：
 
-```
-bug-fix: anthropic/claude-opus-5-5#high -> openai/gpt-6.2-sol#high
-arena runners: anthropic/claude-opus-5-5#high -> openai/gpt-6.2-sol#high, google/gemini-4-neon#high
-swarm workers: openai/gpt-6.2-sol#medium
-fallback: openai/gpt-6.2-sol#medium
+```jsonc
+{
+  "preset": "quality", // 新 session 的預設值
+  "presets": {
+    "quality": {
+      "bug-fix": {
+        "model": [
+          { "id": "anthropic/claude-opus-5-5", "variant": "high" },
+          { "id": "openai/gpt-6.2-sol", "variant": "high" } // 第一個失敗時接手
+        ]
+      },
+      "arena runners": [
+        { "model": "anthropic/claude-opus-5-5#high" },
+        { "model": "google/gemini-4-neon#high" }
+      ],
+      "fallback": { "model": "openai/gpt-6.2-sol#medium" }
+    },
+    "cheap": {
+      "extends": "quality", // 沿用 quality，只改下面的角色
+      "bug-fix": { "model": "openai/gpt-6.2-sol#medium" }
+    }
+  }
+}
 ```
 
-| 語法 | 意思 |
+| 寫法 | 意思 |
 | --- | --- |
-| `provider/model#variant` | `opencode models` 列出的模型，加上推理等級 |
-| `A -> B` | 一個使用 `A` 的子代理，`A` 呼叫失敗時換到 `B` |
-| `A, B` | 兩個並行的子代理，用於可填清單的角色 |
-| `fallback:` | 模型不在任何備援鏈開頭的 pstack session 使用，例如主 session |
-| `inherit-parent` | 沿用啟動子代理的 session 所用的模型 |
+| `{ "id": "provider/model", "variant": "high" }` | `opencode models` 列出的模型，以及推理等級。可以簡寫成 `"provider/model#high"` |
+| `"model": [A, B]` | 一個子代理先用 `A`，`A` 呼叫失敗時換成 `B` |
+| `[{ "model": A }, { "model": B }]` | 兩個子代理同時執行，用於可以填多個模型的角色 |
+| `"extends"` | 沿用另一組 preset，只改你寫出來的角色 |
+| `"fallback"` | 給沒有設定備援的 pstack session 使用，例如主 session |
+| `"inherit-parent"` | 使用啟動子代理的那個 session 的模型 |
 
-沒寫的角色會用 pstack 的預設模型；你沒有該模型時，沿用主 session 的模型。
+角色有 `feature, refactoring`、`bug-fix`、`perf-issue`、`hillclimb`、`judgment and prose`、`arena runners`、`arena cross-judge pool`、`swarm workers`、`interrogate reviewers`。沒寫的角色會用 pstack 的預設模型；你沒有該模型時，沿用主 session 的模型。
+
+### 選擇目前 session 的 preset
+
+`/pstack:preset` 會開啟選單，`/pstack:preset cheap` 則直接切換。兩者都不會呼叫模型。
+
+- 只影響目前的 session，重新啟動後仍然有效。其他 session 和預設值都不變。
+- 切換後才啟動的子代理會使用新的 preset。已經在執行的子代理會保留原本的模型和備援。
+- 不會改變主 session 的模型，請照平常的方式在 OpenCode 裡切換。
+- 選單只在終端機介面顯示。使用其他介面時，請直接輸入名稱。
+
+舊版的 `pstack-models.md` 在 `opencode2-pstack.jsonc` 建立之前仍然有效。`/pstack:setup-pstack` 會把裡面的角色移到 preset。
 
 切換方式：
 
@@ -204,13 +235,13 @@ flowchart LR
     patches["patches/<br/>4 個小修改"] --> vendor
     adapter["docs/adapter.md<br/>Cursor 名稱對應 OpenCode 名稱"]
   end
-  yours["pstack-models.md<br/>你選的模型"]
+  yours["opencode2-pstack.jsonc<br/>你選的模型"]
   vendor --> plugin(["opencode2-pstack"])
   adapter --> plugin
   yours --> plugin
   subgraph opencode["OpenCode 裡"]
     skills["66 個 skills<br/>pstack:*"]
-    commands["67 個指令<br/>/pstack:how、/pstack:loop 等"]
+    commands["68 個指令<br/>/pstack:how、/pstack:loop 等"]
     agents["4 個子代理"]
     hooks["Hooks<br/>adapter、備援、壓縮"]
   end

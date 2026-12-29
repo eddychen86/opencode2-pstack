@@ -84,6 +84,7 @@ The plugin lets agents reach its own folder without a permission prompt. Its own
 | `/pstack:poteto-mode` | Picks a playbook for your task and works through it with checks |
 | `/pstack:poteto-help` | Answers questions about pstack and points to the right skill |
 | `/pstack:setup-pstack` | Chooses the model and effort for each role |
+| `/pstack:preset` | Chooses which preset of models this session uses |
 | `/pstack:figure-it-out` | Designs a playbook for large work that no other one fits |
 
 ### Understand
@@ -164,24 +165,54 @@ Another 24 commands start with `/pstack:principle-`, such as `/pstack:principle-
 
 ## Models and backups
 
-Run `/pstack:setup-pstack`, or write `~/.config/opencode/pstack-models.md` yourself:
+Run `/pstack:setup-pstack`, or write `~/.config/opencode/opencode2-pstack.jsonc` yourself. It holds one or more presets, each with a model per role:
 
-```
-bug-fix: anthropic/claude-opus-5-5#high -> openai/gpt-6.2-sol#high
-arena runners: anthropic/claude-opus-5-5#high -> openai/gpt-6.2-sol#high, google/gemini-4-neon#high
-swarm workers: openai/gpt-6.2-sol#medium
-fallback: openai/gpt-6.2-sol#medium
+```jsonc
+{
+  "preset": "quality", // the default for new sessions
+  "presets": {
+    "quality": {
+      "bug-fix": {
+        "model": [
+          { "id": "anthropic/claude-opus-5-5", "variant": "high" },
+          { "id": "openai/gpt-6.2-sol", "variant": "high" } // takes over when the first one fails
+        ]
+      },
+      "arena runners": [
+        { "model": "anthropic/claude-opus-5-5#high" },
+        { "model": "google/gemini-4-neon#high" }
+      ],
+      "fallback": { "model": "openai/gpt-6.2-sol#medium" }
+    },
+    "cheap": {
+      "extends": "quality", // the same, except for the roles below
+      "bug-fix": { "model": "openai/gpt-6.2-sol#medium" }
+    }
+  }
+}
 ```
 
 | Syntax | Meaning |
 | --- | --- |
-| `provider/model#variant` | A model from `opencode models`, and its reasoning effort |
-| `A -> B` | One subagent on `A`, which moves to `B` when calls to `A` fail |
-| `A, B` | Two subagents side by side, for the roles that take a list |
-| `fallback:` | Backups for pstack sessions whose model starts no chain, such as your main session |
-| `inherit-parent` | The model of the session that starts the subagent |
+| `{ "id": "provider/model", "variant": "high" }` | A model from `opencode models`, and its reasoning effort. `"provider/model#high"` is the short form |
+| `"model": [A, B]` | One subagent on `A`, which moves to `B` when calls to `A` fail |
+| `[{ "model": A }, { "model": B }]` | Two subagents side by side, for the roles that take a list |
+| `"extends"` | Starts from another preset, and changes only the roles you write |
+| `"fallback"` | Backups for pstack sessions whose model starts no chain, such as your main session |
+| `"inherit-parent"` | The model of the session that starts the subagent |
 
-A role you leave out uses pstack's default model when you have it, and the parent's model when you do not.
+The roles are `feature, refactoring`, `bug-fix`, `perf-issue`, `hillclimb`, `judgment and prose`, `arena runners`, `arena cross-judge pool`, `swarm workers`, and `interrogate reviewers`. A role you leave out uses pstack's default model when you have it, and the parent's model when you do not.
+
+### Choose a preset for this session
+
+`/pstack:preset` opens a menu, and `/pstack:preset cheap` switches directly. Neither calls a model.
+
+- The choice counts for this session only, and stays after a restart. Other sessions and the default do not change.
+- It counts for subagents that start after the switch. A subagent that already runs keeps its models and backups.
+- It does not change the model of the main session. Choose that in OpenCode as usual.
+- The menu needs the terminal UI. In another client, type the name.
+
+A `pstack-models.md` from an earlier version still works until `opencode2-pstack.jsonc` exists. `/pstack:setup-pstack` moves its roles into a preset.
 
 How a move works:
 
@@ -204,13 +235,13 @@ flowchart LR
     patches["patches/<br/>4 small changes"] --> vendor
     adapter["docs/adapter.md<br/>Cursor name to OpenCode name"]
   end
-  yours["pstack-models.md<br/>your models"]
+  yours["opencode2-pstack.jsonc<br/>your models"]
   vendor --> plugin(["opencode2-pstack"])
   adapter --> plugin
   yours --> plugin
   subgraph opencode["In OpenCode"]
     skills["66 skills<br/>pstack:*"]
-    commands["67 commands<br/>/pstack:how, /pstack:loop, ..."]
+    commands["68 commands<br/>/pstack:how, /pstack:loop, ..."]
     agents["4 subagents"]
     hooks["Hooks<br/>adapter, backups, compaction"]
   end
