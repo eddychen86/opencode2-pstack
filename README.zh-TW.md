@@ -59,14 +59,14 @@ npm install --omit=dev
 
 ### 名稱
 
-這個 plugin 的指令和 skill 一律以 `pstack:` 開頭，例如 `/pstack:how`，所以不會蓋掉你自己的，也不會和其他工具混淆。輸入 `/pstack:` 即可尋找指令。要在提示中附加 skill，請輸入 `@pstack:<名稱>`。pstack 自己的文件（例如[指南](./vendor/pstack/docs/guide)）沒有寫前綴：文中的 `/how` 在這裡就是 `/pstack:how`。
+這個 plugin 的指令、skill 和子代理一律以 `pstack:` 開頭，例如 `/pstack:how`，所以不會蓋掉你自己的，也不會和其他工具混淆。輸入 `/pstack:` 即可尋找指令。要在提示中附加 skill，請輸入 `@pstack:<名稱>`。pstack 自己的文件（例如[指南](./vendor/pstack/docs/guide)）沒有寫前綴：文中的 `/how` 在這裡就是 `/pstack:how`。
 
 不要和另一份 pstack 同時載入。
 
 ## 內容
 
 - 66 個 skills，每個都有對應指令：pstack 全部 63 個，加上 cursor-team-kit 的 `deslop`、`control-ui`、`control-cli`。[查看清單](#skills)。
-- 子代理：`poteto-agent`、`comment-sicko`、`generalPurpose`、`generalPurpose-readonly`。
+- 子代理：`pstack:poteto-agent`、`pstack:comment-sicko`、`pstack:generalPurpose`、`pstack:generalPurpose-readonly`。
 - `/pstack:loop` 和 Benny 改用 OpenCode 內建的自動化。
 - [Adapter](./docs/adapter.md) 會把 Cursor 的名稱對應到 OpenCode，只加入有使用 pstack 的 session。
 - 每次對話壓縮後，會提醒模型該重新載入哪些 skills，讓長時間任務維持在 poteto-mode。
@@ -201,7 +201,7 @@ pstack 是為 Cursor 寫的：它的 skills 會要求模型使用 Cursor 的工�
 flowchart LR
   subgraph package["套件內容"]
     upstream["cursor/plugins<br/>固定在某個 commit"] --> vendor["vendor/<br/>pstack 的原始檔案"]
-    patches["patches/<br/>2 個小修改"] --> vendor
+    patches["patches/<br/>4 個小修改"] --> vendor
     adapter["docs/adapter.md<br/>Cursor 名稱對應 OpenCode 名稱"]
   end
   yours["pstack-models.md<br/>你選的模型"]
@@ -233,7 +233,7 @@ sequenceDiagram
   You->>Plugin: /pstack:how 登入是怎麼運作的？
   Plugin->>Main: pstack:how skill，內容維持 pstack 原文
   Plugin->>Main: adapter、實際路徑、各角色使用的模型
-  Note over Main: skill 寫的是 Task、generalPurpose、readonly<br/>adapter 對應到 subagent、generalPurpose-readonly
+  Note over Main: skill 寫的是 Task、generalPurpose、readonly<br/>adapter 對應到 subagent、pstack:generalPurpose-readonly
   Main->>Sub: 用 OpenCode 自己的工具啟動
   Plugin->>Sub: 子代理的 session 也會加入 adapter
   Sub-->>Main: 調查結果
@@ -256,7 +256,7 @@ flowchart TD
 | --- | --- | --- |
 | `claude-...-high` 這類模型名稱 | 你電腦上的同一個模型，寫成 `provider/model#variant` | 你沒有該模型時，沿用主 session 的模型 |
 | `/poteto-mode` 的 Custom Mode | skill 會留在 session 裡，壓縮後由提醒帶回來 | 開新 session 要重新輸入 `/pstack:poteto-mode` |
-| 雲端 agent | 在獨立 Git worktree 裡工作的 `poteto-agent` | 在你的電腦上執行，不在雲端 |
+| 雲端 agent | 在獨立 Git worktree 裡工作的 `pstack:poteto-agent` | 在你的電腦上執行，不在雲端。plugin 會讓它直接從該 worktree 開始，做不到就不啟動 |
 | `/loop` 和 Automations | OpenCode 內建的自動化 | 只在 OpenCode 服務執行時運作 |
 | Benny 的 Slack 觸發和動作 | 用自動化透過你的 Slack MCP server 定時查看 | 需要自行連接該 server |
 | `/make-bot-ui` 的 webhook | 網頁的本機 server 執行 `opencode run --session` | 資料不會離開你的電腦 |
@@ -264,7 +264,7 @@ flowchart TD
 | Cursor 的 pull request 工具 | `gh pr create` 這類指令 | 需要先安裝該指令 |
 | Bugbot | 仍會處理它在 GitHub pull request 上留下的留言 | 啟動或設定 Bugbot 的步驟會略過 |
 
-模型是把 adapter 當成指示來遵守，所以這些步驟的效果取決於你使用的模型。名稱、模型備援、權限和壓縮後的提醒，則由 plugin 的程式直接處理。
+模型是把 adapter 當成指示來遵守，所以這些步驟的效果取決於你使用的模型。名稱、worktree 位置、模型備援、權限和壓縮後的提醒，則由 plugin 的程式直接處理。
 
 ### Loop 和 Benny
 
@@ -282,7 +282,7 @@ flowchart LR
 ```mermaid
 flowchart LR
   slack["Slack 有<br/>新回報"] --> poll["自動化每分鐘查看<br/>沒有新回報就不呼叫模型"]
-  poll --> triage["分類<br/>啟動新的 poteto-agent"]
+  poll --> triage["分類<br/>啟動新的 pstack:poteto-agent"]
   triage --> reply["在討論串回覆一次<br/>附上判斷結果"]
   reply --> bug{"是 bug 或<br/>效能問題？"}
   bug -->|"是"| repro["重現問題，需要你先啟用<br/>可能會開 draft pull request"]
@@ -318,6 +318,10 @@ flowchart LR
   reload --> resume["依摘要繼續<br/>原本的工作"]
 ```
 
+## 致謝
+
+部分想法和兩項修正來自 Michael Denyer 的 [pstack-claude](https://github.com/michael-denyer/pstack-claude)：確認子代理位於自己的 worktree、子代理的前綴、`statechart` 的修正，以及 `watch-pr` 的快取。使用的程式碼列在[授權聲明](./THIRD_PARTY_NOTICES.md)。
+
 ## 開發
 
 ```sh
@@ -334,6 +338,8 @@ bun run check
 | 安裝 | 打包後的 plugin 可以安裝，每個指令都載入自己的 skill |
 | 備援 | 15 種情境，例如登入錯誤、限流、串流中斷、使用者取消、主 session |
 | 名稱 | 每個指令都有前綴，你的同名 skills 和指令維持不變 |
+| Worktree | 子代理會從指定的 worktree 開始，路徑錯誤時不會啟動 |
+| 腳本 | `statechart` 修正的 2 個 bug，以及 `watch-pr` 能在唯讀的套件中執行 |
 | 壓縮 | 之後的請求會列出該重新載入的 skills，第二次壓縮後也一樣 |
 
 這些測試不評估真實模型的工作品質。

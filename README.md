@@ -59,14 +59,14 @@ Type `/pstack:poteto-mode` with a task, or `/pstack:poteto-help` to ask what fit
 
 ### Names
 
-Every command and skill of this plugin starts with `pstack:`, such as `/pstack:how`, so none of them replaces or mixes with yours. Type `/pstack:` to find the commands. To attach a skill inside a prompt, type `@pstack:<name>`. pstack's own texts, such as [the guide](./vendor/pstack/docs/guide), leave out the prefix: their `/how` is `/pstack:how` here.
+Every command, skill, and subagent of this plugin starts with `pstack:`, such as `/pstack:how`, so none of them replaces or mixes with yours. Type `/pstack:` to find the commands. To attach a skill inside a prompt, type `@pstack:<name>`. pstack's own texts, such as [the guide](./vendor/pstack/docs/guide), leave out the prefix: their `/how` is `/pstack:how` here.
 
 Do not load this plugin next to another copy of pstack.
 
 ## What you get
 
 - 66 skills, each with a command: all 63 from pstack, plus `deslop`, `control-ui`, and `control-cli` from cursor-team-kit. [See the list](#skills).
-- The subagents `poteto-agent`, `comment-sicko`, `generalPurpose`, and `generalPurpose-readonly`.
+- The subagents `pstack:poteto-agent`, `pstack:comment-sicko`, `pstack:generalPurpose`, and `pstack:generalPurpose-readonly`.
 - `/pstack:loop` and Benny on OpenCode's own automations.
 - [An adapter](./docs/adapter.md) that maps Cursor's names to OpenCode's. It joins the instructions only in sessions that use pstack.
 - A note after each compaction that names the skills to load again, so a long run stays in poteto-mode.
@@ -201,7 +201,7 @@ pstack is written for Cursor: its skills tell the model to use Cursor's tools, m
 flowchart LR
   subgraph package["In this package"]
     upstream["cursor/plugins<br/>at a fixed commit"] --> vendor["vendor/<br/>pstack's own files"]
-    patches["patches/<br/>2 small changes"] --> vendor
+    patches["patches/<br/>4 small changes"] --> vendor
     adapter["docs/adapter.md<br/>Cursor name to OpenCode name"]
   end
   yours["pstack-models.md<br/>your models"]
@@ -233,7 +233,7 @@ sequenceDiagram
   You->>Plugin: /pstack:how does login work?
   Plugin->>Main: The pstack:how skill, as pstack wrote it
   Plugin->>Main: The adapter, the real paths, and a model for each role
-  Note over Main: The skill says: Task, generalPurpose, readonly<br/>The adapter says: subagent, generalPurpose-readonly
+  Note over Main: The skill says: Task, generalPurpose, readonly<br/>The adapter says: subagent, pstack:generalPurpose-readonly
   Main->>Sub: Starts it with OpenCode's own tool
   Plugin->>Sub: The adapter again, for the subagent's session
   Sub-->>Main: What it found
@@ -256,7 +256,7 @@ flowchart TD
 | --- | --- | --- |
 | Model names such as `claude-...-high` | The same model on your machine, as `provider/model#variant` | The parent's model takes over when you do not have it |
 | Custom Mode for `/poteto-mode` | The skill stays in the session, and a note brings it back after a compaction | Type `/pstack:poteto-mode` again in a new session |
-| Cloud agents | A `poteto-agent` in its own Git worktree | It runs on your machine, not in the cloud |
+| Cloud agents | A `pstack:poteto-agent` in its own Git worktree | It runs on your machine, not in the cloud. The plugin starts it inside the worktree, or not at all |
 | `/loop` and Automations | OpenCode's own automations | They run only while the OpenCode service runs |
 | Benny's Slack triggers and actions | An automation that polls Slack through your Slack MCP server | You connect that server yourself |
 | The webhook of `/make-bot-ui` | The page's local server runs `opencode run --session` | Nothing leaves your machine |
@@ -264,7 +264,7 @@ flowchart TD
 | Cursor's pull request tool | A command such as `gh pr create` | You need that command installed |
 | Bugbot | Comments it left on a GitHub pull request are still handled | Steps that start or set up Bugbot are skipped |
 
-The model follows the adapter as instructions, so these steps depend on how well your model follows them. The plugin itself handles names, model backups, permissions, and the note after a compaction in code.
+The model follows the adapter as instructions, so these steps depend on how well your model follows them. The plugin itself handles names, worktree folders, model backups, permissions, and the note after a compaction in code.
 
 ### Loops and Benny
 
@@ -282,7 +282,7 @@ flowchart LR
 ```mermaid
 flowchart LR
   slack["New report<br/>in Slack"] --> poll["Automation looks every minute<br/>no model call while it is quiet"]
-  poll --> triage["Triage run<br/>a new poteto-agent"]
+  poll --> triage["Triage run<br/>a new pstack:poteto-agent"]
   triage --> reply["One reply in the thread<br/>with a verdict"]
   reply --> bug{"Bug or<br/>performance?"}
   bug -->|"Yes"| repro["Repro run, once you turn it on<br/>may open a draft pull request"]
@@ -318,6 +318,10 @@ flowchart LR
   reload --> resume["The run goes on<br/>from the summary"]
 ```
 
+## Thanks
+
+Some ideas and two fixes come from [pstack-claude](https://github.com/michael-denyer/pstack-claude) by Michael Denyer: the check that a subagent is in its worktree, the prefix on subagents, the `statechart` fixes, and the cache for `watch-pr`. [The notices](./THIRD_PARTY_NOTICES.md) list the code.
+
 ## Develop
 
 ```sh
@@ -334,6 +338,8 @@ The end-to-end tests cover:
 | Install | The packed plugin installs, and every command loads its own skill |
 | Backups | 15 cases, such as a login error, a rate limit, a broken stream, a cancelled run, and a main session |
 | Names | Every command has the prefix, and your skills and commands of the same name stay yours |
+| Worktrees | A subagent starts inside the worktree its brief names, and a wrong path stops it before it runs |
+| Scripts | The two fixed `statechart` bugs, and `watch-pr` running from a read-only package |
 | Compaction | Later requests name the skills to load again, also after a second compaction |
 
 They do not judge the work of a real model.

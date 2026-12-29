@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,17 +8,21 @@ import { parse as parseYaml } from "yaml";
 import { findChain, fromRef, isModelFailure, ownDelay, type Route, shouldMove, toRef } from "./fallback.ts";
 import { type AvailableModel, FALLBACK, findProblems, parseRoles, resolveChain } from "./models.ts";
 import { loadedSkills, resumeNote } from "./resume.ts";
+import { worktreeOf, worktreeProblem } from "./worktree.ts";
 
 const PACKAGE = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PSTACK = join(PACKAGE, "vendor/pstack");
 const ENTRY = "pstack";
 const RESUME = "pstack-resume";
-const READONLY = "generalPurpose-readonly";
-const AGENTS = ["poteto-agent", "comment-sicko"];
 const MODELS_FILE = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "opencode", "pstack-models.md");
 
-/** Starts every skill ID and command name. OpenCode keeps one skill per ID, and the user's own skill folders win, so this keeps pstack's `tdd` apart from theirs. */
+/** Starts every skill ID, command name, and agent ID. OpenCode keeps one skill per ID, and the user's own skill folders win, so this keeps pstack's `tdd` apart from theirs. */
 const PREFIX = "pstack:";
+const GENERAL = `${PREFIX}generalPurpose`;
+const READONLY = `${PREFIX}generalPurpose-readonly`;
+/** The agents that pstack brings as files. */
+const AGENT_FILES = ["poteto-agent", "comment-sicko"];
+const AGENTS = [GENERAL, READONLY, ...AGENT_FILES.map((name) => PREFIX + name)];
 
 type Source = { id: string; path: string; description: string; hidden: boolean; body: string };
 
@@ -107,7 +111,7 @@ export default Plugin.define({
 
     await ctx.agent.transform((editor) => {
       // Another plugin can remove OpenCode's `general` and `explore`, so pstack brings its own.
-      editor.update("generalPurpose", (agent) => {
+      editor.update(GENERAL, (agent) => {
         agent.description = "pstack's general worker. Use it where a pstack skill names generalPurpose.";
         agent.mode = "subagent";
         agent.permissions.push({ action: "question", resource: "*", effect: "deny" });
@@ -122,9 +126,9 @@ export default Plugin.define({
           { action: "subagent", resource: "*", effect: "deny" },
         );
       });
-      for (const id of AGENTS) {
-        const { head, body } = parseMarkdown(join(PSTACK, "agents", `${id}.md`));
-        editor.update(id, (agent) => {
+      for (const name of AGENT_FILES) {
+        const { head, body } = parseMarkdown(join(PSTACK, "agents", `${name}.md`));
+        editor.update(PREFIX + name, (agent) => {
           agent.description = String(head.description);
           agent.mode = "subagent";
           agent.instructions = body;
@@ -165,10 +169,26 @@ export default Plugin.define({
       for (const command of commands) editor.add(command);
     });
 
+    /** Starts a subagent in the worktree that its brief names. An error here reaches the parent, and the subagent does not run. */
+    async function enterWorktree(sessionID: string, path: string) {
+      const problem = worktreeProblem(path);
+      if (problem) throw new Error(`pstack did not start the subagent: ${problem}.`);
+      const target = realpathSync(path);
+      const where = async () => realpathSync((await ctx.session.get({ sessionID })).location.directory);
+      if ((await where()) === target) return;
+      await ctx.session.move({ sessionID, directory: target });
+      if ((await where()) !== target) throw new Error(`pstack did not start the subagent: OpenCode did not move it to \`${path}\`.`);
+    }
+
     await ctx.session.hook("prompt", async ({ sessionID, prompt }) => {
+      const worktree = worktreeOf(prompt.text);
+      if (worktree) {
+        const { parentID } = await ctx.session.get({ sessionID });
+        if (parentID && (await active(parentID))) await enterWorktree(sessionID, worktree);
+      }
       if (prompt.skills?.some((skill) => byId.has(skill.id))) return activate(sessionID);
       const session = await ctx.session.get({ sessionID });
-      if (session.agent && [...AGENTS, "generalPurpose", READONLY].includes(session.agent)) return activate(sessionID);
+      if (session.agent && AGENTS.includes(session.agent)) return activate(sessionID);
       if (session.parentID && !(await active(sessionID)) && (await active(session.parentID))) return activate(sessionID);
     });
 
@@ -215,7 +235,16 @@ export default Plugin.define({
 
     await ctx.tool.hook("execute.before", async (event) => {
       const { tool, sessionID } = event;
-      const { id, path } = (event.input ?? {}) as { id?: unknown; path?: unknown };
+      const { id, path, agent, prompt } = (event.input ?? {}) as { id?: unknown; path?: unknown; agent?: unknown; prompt?: unknown };
+      if (tool === "subagent" && (await active(sessionID))) {
+        // pstack's own text says `poteto-agent`. Start pstack's, unless another agent has that ID.
+        if (typeof agent === "string" && AGENTS.includes(PREFIX + agent) && !(await ctx.agent.list()).data.some((item) => item.id === agent)) {
+          event.input = { ...(event.input as object), agent: PREFIX + agent };
+        }
+        const worktree = typeof prompt === "string" && worktreeOf(prompt);
+        const problem = worktree && worktreeProblem(worktree);
+        if (problem) throw new Error(`pstack did not start the subagent: ${problem}. Create the worktree or correct the \`Worktree:\` line, then call again.`);
+      }
       if (tool === "skill" && typeof id === "string") {
         // pstack's own text says "the **how** skill". Load pstack's, unless the user has another skill with that ID.
         const skill = byId.get(PREFIX + id);

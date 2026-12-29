@@ -26,11 +26,11 @@ Subagents always run in the background and report when they go idle. After you l
 
 | Cursor | OpenCode |
 | --- | --- |
-| `subagent_type: generalPurpose` | `agent: "generalPurpose"` |
-| `subagent_type: "poteto-agent"`, `"comment-sicko"` | `agent: "poteto-agent"`, `agent: "comment-sicko"` |
-| `readonly: true` | `agent: "generalPurpose-readonly"`. It keeps `shell`, so the brief also says "do not edit files", and you check `git status` afterward. |
-| `readonly: false` | `agent: "generalPurpose"` |
-| `environment: "cloud"` | A local worktree. Create it with `git worktree add` or `tools.opencode.worktree_create`, and put its absolute path in the brief as the only place the worker may write. |
+| `subagent_type: generalPurpose` | `agent: "pstack:generalPurpose"` |
+| `subagent_type: "poteto-agent"`, `"comment-sicko"` | `agent: "pstack:poteto-agent"`, `agent: "pstack:comment-sicko"` |
+| `readonly: true` | `agent: "pstack:generalPurpose-readonly"`. It keeps `shell`, so the brief also says "do not edit files", and you check `git status` afterward. |
+| `readonly: false` | `agent: "pstack:generalPurpose"` |
+| `environment: "cloud"` | A local worktree. Create it with `git worktree add` or `tools.opencode.worktree_create`, and name it in the brief, as in Worktrees below. |
 | `environment: "local"` | Omit. |
 | `cloud_base_branch: <b>` | Create the worktree from `<b>`. |
 | `run_in_background: true` | Omit. |
@@ -38,6 +38,14 @@ Subagents always run in the background and report when they go idle. After you l
 | `file_attachments` | List the paths in the brief. |
 
 Subagents nest two levels deep by default. At the limit `subagent` fails, so do the work in place and say so. The user can raise `experimental.subagent_depth` in `opencode.jsonc`.
+
+### Worktrees
+
+A subagent starts in this session's folder unless its brief names another one. For every worker that has its own worktree:
+
+1. Create the worktree first.
+2. Put `Worktree: <absolute path>` on a line of its own in the brief, and say that the worker may write only there. The plugin moves the worker into that folder and checks it before the worker's first step.
+3. When the call fails with `pstack did not start the subagent`, no work was done. Correct the path or create the worktree, then call again. Never remove the line to get past the error. When you cannot fix it, stop that worker's task and report it.
 
 ## Models
 
@@ -74,7 +82,7 @@ OpenCode's own automations replace `/loop`, Cursor Automations, `/automate`, and
 - `/loop 1h <prompt>`: `create({ name, trigger: { type: "every", every: "1 hour" }, action: { type: "prompt", prompt } })`. The prompt comes back to this session. Put the exit check in the prompt, and tell it to delete the automation by ID once the check passes. The shortest interval is one minute. Set `expires` when the loop has a natural end.
 - One wake later: `trigger: { type: "at", at: "in 20 minutes" }`.
 - A schedule: `trigger: { type: "cron", cron: "0 9 * * 1-5" }`.
-- A fresh agent for each run: `action: { type: "prompt", prompt, to: { subagent: "poteto-agent" } }`.
+- A fresh agent for each run: `action: { type: "prompt", prompt, to: { subagent: "pstack:poteto-agent" } }`.
 - An outside event: `trigger: { type: "event", server, event }` when `tools.opencode.list_mcp_events` shows one. Otherwise poll with a `code` action, which costs no model call until it returns `send`.
 - A background `shell` command or a subagent already wakes this session when it finishes, so a watcher such as `gh pr checks --watch` needs no automation. Keep the loop as the fallback heartbeat.
 
@@ -104,7 +112,7 @@ OpenCode has no Bugbot, Cursor cloud agents, Custom Modes, or built-in PR tool. 
 | Cursor | OpenCode |
 | --- | --- |
 | Bugbot | Its comments on a GitHub PR are ordinary review threads, so triage them with the forge command that the step gives. Skip a step that starts, waits for, or configures Bugbot when the PR has no Bugbot check or comment. |
-| Cursor cloud agents | A `poteto-agent` in its own worktree, as in Subagent fields. Skip a step that needs the cloud agent itself, such as its dashboard or its own machine. |
+| Cursor cloud agents | A `pstack:poteto-agent` in its own worktree, as in Worktrees. Skip a step that needs the cloud agent itself, such as its dashboard or its own machine. |
 | Custom Mode for `/poteto-mode` | The skill stays in this session once loaded, and after a compaction a note here says which skills to load again. In a new session, type `/pstack:poteto-mode` again. |
 | A built-in PR tool | The forge command that the step gives, such as `gh pr create`. That is not a skip. |
 | `SendToUser` | Your reply. Never ask for a secret in chat. Name the environment variable the user should set. |
