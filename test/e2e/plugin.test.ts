@@ -69,10 +69,12 @@ test("installs from a registry and loads under its own ID", async () => {
 
 test("registers every skill as a command and the agents as subagents", async () => {
   const commands = (await opencode.here("/api/command")).map((item: any) => item.name);
-  expect([...skills, "loop"].filter((name) => !commands.includes(`pstack:${name}`))).toEqual([]);
-  expect([...skills, "loop"].filter((name) => commands.includes(name))).toEqual([]);
+  expect([...skills, "loop", "preset"].filter((name) => !commands.includes(`pstack:${name}`))).toEqual([]);
+  expect([...skills, "loop", "preset"].filter((name) => commands.includes(name))).toEqual([]);
   const agents = (await opencode.here("/api/agent")).filter((item: any) => item.mode === "subagent").map((item: any) => item.id);
-  expect(["poteto-agent", "comment-sicko", "generalPurpose", "generalPurpose-readonly"].filter((id) => !agents.includes(id))).toEqual([]);
+  const own = ["poteto-agent", "comment-sicko", "generalPurpose", "generalPurpose-readonly"];
+  expect(own.filter((id) => !agents.includes(`pstack:${id}`))).toEqual([]);
+  expect(own.filter((id) => agents.includes(id))).toEqual([]);
 }, 60_000);
 
 test.each(skills)("/pstack:%s loads its skill and the adapter", async (name) => {

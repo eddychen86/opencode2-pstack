@@ -64,9 +64,10 @@ export function startMock(sideEffects: string) {
       if (model === "parent") {
         const spawn = text.match(/SPAWN (.*?) END/)?.[1];
         if (!spawn || ranTool) return say(model, "PARENT_DONE");
-        const [agent, child] = spawn.split(" ");
-        return callTool(model, "subagent", { agent, description: tag, prompt: `[[${tag}]] do the work`, ...(child ? { model: child } : {}) });
+        const [agent, child, worktree] = spawn.split(" ");
+        return callTool(model, "subagent", { agent, description: tag, prompt: `[[${tag}]] do the work${worktree ? `\nWorktree: ${worktree}` : ""}`, ...(child ? { model: child } : {}) });
       }
+      if (model === "where") return ranTool ? say(model, "LOOKED") : callTool(model, "shell", { command: `pwd -P > ${join(sideEffects, tag)}`, description: "where am I" });
       if (model === "steered") call.status = 401;
       const status = model.startsWith("tool-") && !ranTool ? undefined : Number(model.match(/http(\d+)/)?.[1]);
       if (model.startsWith("tool-") && !ranTool) return callTool(model, "shell", { command: `echo ran >> ${join(sideEffects, tag)}`, description: "side effect" });

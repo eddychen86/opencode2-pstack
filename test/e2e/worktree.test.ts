@@ -1,0 +1,80 @@
+// Checks where a subagent works when its brief names a worktree.
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { $ } from "bun";
+import { startMock } from "./mock.ts";
+import { createHome, PACKAGE, startOpenCode, until } from "./opencode.ts";
+
+const out = mkdtempSync(join(tmpdir(), "opencode2-pstack-where-"));
+const mock = startMock(out);
+let opencode: Awaited<ReturnType<typeof startOpenCode>>;
+let worktree: string;
+
+beforeAll(async () => {
+  const models = Object.fromEntries(["parent", "where"].map((id) => [id, { limit: { context: 200_000, output: 4_000 } }]));
+  const home = createHome({
+    model: "alpha/parent",
+    plugins: [PACKAGE],
+    providers: { alpha: { env: ["MOCK_KEY"], package: "@opencode/ai/providers/openai-compatible", settings: { baseURL: `${mock.url}/alpha/v1` }, models } },
+    permissions: [{ action: "*", resource: "*", effect: "allow" }],
+  });
+  worktree = join(home.home, "tree");
+  await $`git init -q && git -c user.name=t -c user.email=t@t commit -q --allow-empty -m first && git worktree add -q ${worktree}`.cwd(home.project).quiet();
+  opencode = await startOpenCode(home);
+}, 60_000);
+
+afterAll(async () => {
+  await opencode?.stop();
+  mock.stop();
+  rmSync(out, { recursive: true, force: true });
+});
+
+/** Runs a parent whose model starts one subagent, and gives the result of that call. */
+async function spawn(tag: string, agent: string, path = "", command = "pstack:unslop") {
+  const { id } = await opencode.api("POST", "/api/session", { title: tag, location: { directory: opencode.project } });
+  const text = `[[${tag}]] SPAWN ${agent} alpha/where ${path} END`;
+  if (command) await opencode.api("POST", `/api/session/${id}/command`, { name: command, text });
+  else await opencode.api("POST", `/api/session/${id}/prompt`, { text });
+  const state = await until(`${tag} call`, async () => {
+    const messages: any[] = await opencode.api("GET", `/api/session/${id}/message`);
+    const call = messages.flatMap((message) => (Array.isArray(message.content) ? message.content : [])).find((part) => part.type === "tool" && part.name === "subagent");
+    return ["completed", "error"].includes(call?.state.status) ? call.state : undefined;
+  });
+  const children: any[] = await opencode.api("GET", `/api/session?parentID=${id}`);
+  return { id, state, children };
+}
+
+const placeOf = (tag: string) => until(`${tag} folder`, async () => (existsSync(join(out, tag)) && readFileSync(join(out, tag), "utf8").trim()) || undefined);
+
+test("a subagent starts in the worktree, and its parent still hears from it", async () => {
+  const { id, children } = await spawn("tree", "pstack:poteto-agent", worktree);
+  expect(await placeOf("tree")).toBe(realpathSync(worktree));
+  expect(children.map((child) => child.agent)).toEqual(["pstack:poteto-agent"]);
+  const result = await until("the result", async () => ((await opencode.api("GET", `/api/session/${id}/message`)) as any[]).find((message) => message.metadata?.source === "subagent"));
+  expect(result.text).toContain("LOOKED");
+}, 60_000);
+
+test("without a worktree line, a subagent stays in its parent's folder", async () => {
+  await spawn("stay", "pstack:poteto-agent");
+  expect(await placeOf("stay")).toBe(realpathSync(opencode.project));
+}, 60_000);
+
+test("a wrong worktree stops the subagent before it exists, and says why", async () => {
+  const { state, children } = await spawn("wrong", "pstack:poteto-agent", join(opencode.home, "missing"));
+  expect(state.status).toBe("error");
+  expect(JSON.stringify(state.error)).toContain("pstack did not start the subagent");
+  expect(children).toEqual([]);
+  expect(existsSync(join(out, "wrong"))).toBe(false);
+}, 60_000);
+
+test("a short agent name starts pstack's agent", async () => {
+  const { children } = await spawn("short", "poteto-agent");
+  expect(children.map((child) => child.agent)).toEqual(["pstack:poteto-agent"]);
+}, 60_000);
+
+test("a session without pstack keeps its folder", async () => {
+  await spawn("other", "general", worktree, "");
+  expect(await placeOf("other")).toBe(realpathSync(opencode.project));
+}, 60_000);
