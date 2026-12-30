@@ -369,7 +369,8 @@ bun run check
 | 安裝 | 打包後的 plugin 可以安裝，每個指令都載入自己的 skill |
 | 備援 | 15 種情境，例如登入錯誤、限流、串流中斷、使用者取消、主 session |
 | 名稱 | 每個指令都有前綴，你的同名 skills 和指令維持不變 |
-| Worktree | 子代理會從指定的 worktree 開始，路徑錯誤時不會啟動 |
+| Worktree | 子代理會從指定的 worktree 開始，路徑錯誤或指向主 checkout 時不會啟動 |
+| Automations | 迴圈會回到原本的 session 並自行結束；Benny 的輪詢從假的 Slack server 逐則啟動分類；`opencode run` 能像 `make-bot-ui` 那樣喚醒 session |
 | 腳本 | `statechart` 修正的 2 個 bug，以及 `watch-pr` 能在唯讀的套件中執行 |
 | 壓縮 | 之後的請求會列出該重新載入的 skills，第二次壓縮後也一樣 |
 

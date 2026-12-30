@@ -67,6 +67,15 @@ export function startMock(sideEffects: string) {
         const [agent, child, worktree] = spawn.split(" ");
         return callTool(model, "subagent", { agent, description: tag, prompt: `[[${tag}]] do the work${worktree ? `\nWorktree: ${worktree}` : ""}`, ...(child ? { model: child } : {}) });
       }
+      if (model === "script") {
+        // Runs the code in the newest message, or loads the skill that it names.
+        const last = messages.at(-1)!;
+        const newest = last.role === "user" ? JSON.stringify(last.content) : "";
+        const code = newest.match(/CODE ([\w+/=]+) END/)?.[1];
+        const skill = newest.match(/Load the (pstack:[\w-]+) skill/)?.[1];
+        if (code) return callTool(model, "execute", { code: atob(code) });
+        return skill ? callTool(model, "skill", { id: skill }) : say(model, "SCRIPT_DONE");
+      }
       if (model === "where") return ranTool ? say(model, "LOOKED") : callTool(model, "shell", { command: `pwd -P > ${join(sideEffects, tag)}`, description: "where am I" });
       if (model === "steered") call.status = 401;
       const status = model.startsWith("tool-") && !ranTool ? undefined : Number(model.match(/http(\d+)/)?.[1]);

@@ -369,7 +369,8 @@ The end-to-end tests cover:
 | Install | The packed plugin installs, and every command loads its own skill |
 | Backups | 15 cases, such as a login error, a rate limit, a broken stream, a cancelled run, and a main session |
 | Names | Every command has the prefix, and your skills and commands of the same name stay yours |
-| Worktrees | A subagent starts inside the worktree its brief names, and a wrong path stops it before it runs |
+| Worktrees | A subagent starts inside the worktree its brief names, and a wrong path or the main checkout stops it before it runs |
+| Automations | A loop comes back to its session and ends itself, Benny's poll starts one triage per report from a fake Slack server, and `opencode run` wakes a session as `make-bot-ui` does |
 | Scripts | The two fixed `statechart` bugs, and `watch-pr` running from a read-only package |
 | Compaction | Later requests name the skills to load again, also after a second compaction |
 

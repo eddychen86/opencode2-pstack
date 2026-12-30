@@ -39,5 +39,7 @@ opencode models
 | 6. 只影響目前的 session | 開新 session，送出訊息後輸入 `/pstack:preset` | 打勾的是 `quality` |
 | 7. worktree | `/pstack:poteto-mode 建立一個 git worktree，再派一個子代理在那裡替 formatPrice 加上負數的測試` | 子代理在 worktree 裡工作，原資料夾的檔案沒有變 |
 | 8. 錯誤的 worktree | `/pstack:poteto-mode 派一個子代理，brief 裡寫 Worktree: /tmp/not-here，回報工具的錯誤訊息，不要自行修正` | `pstack did not start the subagent`，子代理沒有啟動 |
+| 9. 多位審查者 | `/pstack:interrogate 審查 src/cart.ts` | 每一席各啟動一個子代理，最後彙整成一份結果 |
+| 10. 迴圈 | `/pstack:loop 1m 檢查 done.txt 是否存在，存在就結束迴圈`，過幾分鐘後在專案裡建立 `done.txt` | 每分鐘回到這個 session；檔案出現後 automation 被刪除 |
 
-步驟 5、7、8 會呼叫真實模型。要重來一次時，另外建立一個資料夾即可。
+步驟 5、7 到 10 會呼叫真實模型。要重來一次時，另外建立一個資料夾即可。
