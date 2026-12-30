@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,18 +7,26 @@ import type { CommandDefinition } from "@opencode/plugin/promise/command";
 import { parse as parseYaml } from "yaml";
 import { findChain, fromRef, isModelFailure, ownDelay, type Route, shouldMove, toRef } from "./fallback.ts";
 import { type AvailableModel, FALLBACK, findProblems, parseRoles, resolveChain } from "./models.ts";
+import { choosePreset, type Config, parseConfig } from "./presets.ts";
 import { loadedSkills, resumeNote } from "./resume.ts";
+import { worktreeOf, worktreeProblem } from "./worktree.ts";
 
 const PACKAGE = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PSTACK = join(PACKAGE, "vendor/pstack");
 const ENTRY = "pstack";
 const RESUME = "pstack-resume";
-const READONLY = "generalPurpose-readonly";
-const AGENTS = ["poteto-agent", "comment-sicko"];
-const MODELS_FILE = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "opencode", "pstack-models.md");
+const CONFIG_DIR = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "opencode");
+const MODELS_FILE = join(CONFIG_DIR, "opencode2-pstack.jsonc");
+/** The models file of versions before presets. It counts only while there is no `MODELS_FILE`. */
+const OLD_MODELS_FILE = join(CONFIG_DIR, "pstack-models.md");
 
-/** Starts every skill ID and command name. OpenCode keeps one skill per ID, and the user's own skill folders win, so this keeps pstack's `tdd` apart from theirs. */
+/** Starts every skill ID, command name, and agent ID. OpenCode keeps one skill per ID, and the user's own skill folders win, so this keeps pstack's `tdd` apart from theirs. */
 const PREFIX = "pstack:";
+const GENERAL = `${PREFIX}generalPurpose`;
+const READONLY = `${PREFIX}generalPurpose-readonly`;
+/** The agents that pstack brings as files. */
+const AGENT_FILES = ["poteto-agent", "comment-sicko"];
+const AGENTS = [GENERAL, READONLY, ...AGENT_FILES.map((name) => PREFIX + name)];
 
 type Source = { id: string; path: string; description: string; hidden: boolean; body: string };
 
@@ -50,15 +58,31 @@ export default Plugin.define({
     const adapter = readFileSync(join(PACKAGE, "docs/adapter.md"), "utf8");
     const defaults = parseRoles(readFileSync(join(PSTACK, "skills/setup-pstack/SKILL.md"), "utf8"));
 
-    async function readModels() {
-      const listed = await ctx.model.list();
-      const available = listed.data.filter((model) => model.enabled) as readonly AvailableModel[];
-      const chosen = existsSync(MODELS_FILE) ? parseRoles(readFileSync(MODELS_FILE, "utf8")) : new Map<string, string[]>();
-      return { available, chosen };
+    const readConfig = (): Config | undefined => (existsSync(MODELS_FILE) ? parseConfig(readFileSync(MODELS_FILE, "utf8"), defaults.keys()) : undefined);
+    const presetKey = (sessionID: string) => `preset:${sessionID}`;
+
+    /** The preset that the user chose for this session, or for the session that started it. */
+    async function chosenPreset(sessionID: string): Promise<string | undefined> {
+      const name = await ctx.storage.get(presetKey(sessionID));
+      if (typeof name === "string") return name;
+      const { parentID } = await ctx.session.get({ sessionID });
+      return parentID ? chosenPreset(parentID) : undefined;
     }
 
-    async function models(): Promise<string> {
-      const { available, chosen } = await readModels();
+    async function readModels(sessionID: string) {
+      const listed = await ctx.model.list();
+      const available = listed.data.filter((model) => model.enabled) as readonly AvailableModel[];
+      const config = readConfig();
+      if (config) {
+        const { name, roles, problems } = choosePreset(config, await chosenPreset(sessionID));
+        return { available, chosen: roles, preset: name, problems };
+      }
+      const chosen = existsSync(OLD_MODELS_FILE) ? parseRoles(readFileSync(OLD_MODELS_FILE, "utf8")) : new Map<string, string[]>();
+      return { available, chosen, problems: [] };
+    }
+
+    async function models(sessionID: string): Promise<string> {
+      const { available, chosen, preset, problems: configProblems } = await readModels(sessionID);
       const describe = (entry: string) => {
         const [first, ...rest] = resolveChain(entry, available);
         return rest.length ? `${first} (if it fails: ${rest.join(", then ")})` : first;
@@ -66,15 +90,21 @@ export default Plugin.define({
       const roles = [...defaults].map(([role, slugs]) => [role, chosen.get(role) ?? slugs] as const);
       const general = chosen.get(FALLBACK);
       const lines = [...roles, ...(general ? [[FALLBACK, general] as const] : [])].map(([role, entries]) => `- ${role}: ${entries.map(describe).join(", ")}`);
-      const origin = chosen.size
-        ? "They come from the models file."
-        : "The user has not run `/pstack:setup-pstack`, so these are the skill defaults.";
-      const problems = findProblems(chosen, available);
+      const origin = preset
+        ? `They come from the preset \`${preset}\` in the models file. The user switches with \`/pstack:preset\`.`
+        : chosen.size
+          ? `They come from \`${OLD_MODELS_FILE}\`, the models file of an earlier version. It counts until the models file exists.`
+          : "The user has not run `/pstack:setup-pstack`, so these are the skill defaults.";
+      const problems = [...configProblems, ...findProblems(chosen, available)];
       const report = problems.length ? `\n\nTell the user about these problems in the models file:\n\n${problems.map((problem) => `- ${problem}`).join("\n")}` : "";
       return `Role models. ${origin}\n\n${lines.join("\n")}${report}`;
     }
 
     async function activate(sessionID: string) {
+      // A subagent keeps the preset it started on, so its backups still match its model when the parent switches.
+      const { parentID } = await ctx.session.get({ sessionID });
+      const preset = parentID ? (await readModels(sessionID)).preset : undefined;
+      if (preset && !(await ctx.storage.get(presetKey(sessionID)))) await ctx.storage.set(presetKey(sessionID), preset);
       const session = [
         "## This session",
         "",
@@ -82,7 +112,7 @@ export default Plugin.define({
         `- This session's ID is \`${sessionID}\`.`,
         `- The models file is \`${MODELS_FILE}\`.`,
         "",
-        await models(),
+        await models(sessionID),
       ].join("\n");
       await ctx.session.instructions.entry.put({ sessionID, key: ENTRY, value: `${adapter}\n${session}` });
     }
@@ -107,7 +137,7 @@ export default Plugin.define({
 
     await ctx.agent.transform((editor) => {
       // Another plugin can remove OpenCode's `general` and `explore`, so pstack brings its own.
-      editor.update("generalPurpose", (agent) => {
+      editor.update(GENERAL, (agent) => {
         agent.description = "pstack's general worker. Use it where a pstack skill names generalPurpose.";
         agent.mode = "subagent";
         agent.permissions.push({ action: "question", resource: "*", effect: "deny" });
@@ -122,9 +152,9 @@ export default Plugin.define({
           { action: "subagent", resource: "*", effect: "deny" },
         );
       });
-      for (const id of AGENTS) {
-        const { head, body } = parseMarkdown(join(PSTACK, "agents", `${id}.md`));
-        editor.update(id, (agent) => {
+      for (const name of AGENT_FILES) {
+        const { head, body } = parseMarkdown(join(PSTACK, "agents", `${name}.md`));
+        editor.update(PREFIX + name, (agent) => {
           agent.description = String(head.description);
           agent.mode = "subagent";
           agent.instructions = body;
@@ -161,14 +191,92 @@ export default Plugin.define({
       },
     });
 
+    /** Shows the user a line in the chat, without a model call. */
+    const tell = (sessionID: string, text: string) => ctx.session.synthetic({ sessionID, text, description: text, resume: false });
+
+    async function usePreset(sessionID: string, name: string) {
+      await ctx.storage.set(presetKey(sessionID), name);
+      if (await active(sessionID)) await activate(sessionID);
+      await tell(sessionID, `pstack: this session now uses the preset "${name}" for new subagents.`);
+    }
+
+    const openForms = new Map<string, string>();
+
+    /** Asks with OpenCode's own form. Resolves once the form is open, and `answer` once the user has chosen or cancelled. */
+    async function askPreset(sessionID: string, names: string[], current?: string, standard?: string) {
+      const options = names.map((name) => ({ value: name, label: name, description: [name === current && "this session", name === standard && "default"].filter(Boolean).join(", ") }));
+      const earlier = openForms.get(sessionID);
+      if (earlier) await ctx.session.form.cancel({ sessionID, formID: earlier }).catch(() => {});
+      const form = await ctx.session.form.create({
+        sessionID,
+        title: "pstack preset for this session",
+        fields: [{ key: "preset", type: "string", title: "Preset", required: true, options, ...(current ? { default: current } : {}) }],
+      });
+      openForms.set(sessionID, form.id);
+      const read = async (): Promise<string | undefined> => {
+        for (;;) {
+          const { state } = await ctx.session.form.get({ sessionID, formID: form.id });
+          if (state.status === "answered") return String(state.answer.preset);
+          if (state.status === "cancelled") return;
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        }
+      };
+      const answer = read().finally(() => {
+        if (openForms.get(sessionID) === form.id) openForms.delete(sessionID);
+      });
+      return { answer };
+    }
+
+    commands.push({
+      name: `${PREFIX}preset`,
+      description: "Choose which preset of models pstack uses in this session, such as /pstack:preset or /pstack:preset cheap",
+      execute: async ({ sessionID, prompt }) => {
+        const config = readConfig();
+        if (!config?.preset) {
+          const why = config ? config.problems.join(" ") : `There is no ${MODELS_FILE}. Run /${PREFIX}setup-pstack to write it.`;
+          await tell(sessionID, `pstack has no presets. ${why}`);
+          return;
+        }
+        const names = [...config.presets.keys()];
+        const wanted = prompt.text.trim();
+        if (names.includes(wanted)) return usePreset(sessionID, wanted);
+        if (wanted) {
+          await tell(sessionID, `pstack has no preset "${wanted}". The presets: ${names.join(", ")}.`);
+          return;
+        }
+        const { name: current } = choosePreset(config, await chosenPreset(sessionID));
+        const { answer } = await askPreset(sessionID, names, current, config.preset);
+        // The command returns while the form is open.
+        void answer
+          .then((name) => (name ? usePreset(sessionID, name) : undefined))
+          .catch((error) => console.error("pstack preset:", error));
+      },
+    });
+
     await ctx.command.transform((editor) => {
       for (const command of commands) editor.add(command);
     });
 
+    /** Starts a subagent in the worktree that its brief names. An error here reaches the parent, and the subagent does not run. */
+    async function enterWorktree(sessionID: string, path: string) {
+      const problem = worktreeProblem(path);
+      if (problem) throw new Error(`pstack did not start the subagent: ${problem}.`);
+      const target = realpathSync(path);
+      const where = async () => realpathSync((await ctx.session.get({ sessionID })).location.directory);
+      if ((await where()) === target) return;
+      await ctx.session.move({ sessionID, directory: target });
+      if ((await where()) !== target) throw new Error(`pstack did not start the subagent: OpenCode did not move it to \`${path}\`.`);
+    }
+
     await ctx.session.hook("prompt", async ({ sessionID, prompt }) => {
+      const worktree = worktreeOf(prompt.text);
+      if (worktree) {
+        const { parentID } = await ctx.session.get({ sessionID });
+        if (parentID && (await active(parentID))) await enterWorktree(sessionID, worktree);
+      }
       if (prompt.skills?.some((skill) => byId.has(skill.id))) return activate(sessionID);
       const session = await ctx.session.get({ sessionID });
-      if (session.agent && [...AGENTS, "generalPurpose", READONLY].includes(session.agent)) return activate(sessionID);
+      if (session.agent && AGENTS.includes(session.agent)) return activate(sessionID);
       if (session.parentID && !(await active(sessionID)) && (await active(session.parentID))) return activate(sessionID);
     });
 
@@ -185,7 +293,7 @@ export default Plugin.define({
       if (session.model && toRef(session.model) !== from) return;
 
       const known = routes.get(sessionID);
-      const { available, chosen } = await readModels();
+      const { available, chosen } = await readModels(sessionID);
       const chain = known?.chain[0] === from ? known.chain : findChain(from, chosen, available);
       if (!known && chain.length < 2) return;
       const sameRun = known?.chain[0] === from && attempt > 2;
@@ -215,7 +323,16 @@ export default Plugin.define({
 
     await ctx.tool.hook("execute.before", async (event) => {
       const { tool, sessionID } = event;
-      const { id, path } = (event.input ?? {}) as { id?: unknown; path?: unknown };
+      const { id, path, agent, prompt } = (event.input ?? {}) as { id?: unknown; path?: unknown; agent?: unknown; prompt?: unknown };
+      if (tool === "subagent" && (await active(sessionID))) {
+        // pstack's own text says `poteto-agent`. Start pstack's, unless another agent has that ID.
+        if (typeof agent === "string" && AGENTS.includes(PREFIX + agent) && !(await ctx.agent.list()).data.some((item) => item.id === agent)) {
+          event.input = { ...(event.input as object), agent: PREFIX + agent };
+        }
+        const worktree = typeof prompt === "string" && worktreeOf(prompt);
+        const problem = worktree && worktreeProblem(worktree);
+        if (problem) throw new Error(`pstack did not start the subagent: ${problem}. Create the worktree or correct the \`Worktree:\` line, then call again.`);
+      }
       if (tool === "skill" && typeof id === "string") {
         // pstack's own text says "the **how** skill". Load pstack's, unless the user has another skill with that ID.
         const skill = byId.get(PREFIX + id);

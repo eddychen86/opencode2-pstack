@@ -60,6 +60,7 @@ export async function startOpenCode({ home, project, env, remove }: ReturnType<t
   }
   return {
     api,
+    url,
     home,
     project,
     /** GET for the project's location. */

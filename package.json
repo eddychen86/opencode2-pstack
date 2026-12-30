@@ -1,6 +1,6 @@
 {
   "name": "opencode2-pstack",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Unofficial OpenCode v2 plugin for pstack: its skills, agents, and automations, with a model per role and automatic fallback to a backup model.",
   "keywords": ["opencode", "opencode-plugin", "opencode-v2", "pstack", "agents", "subagents", "workflow", "model-fallback"],
   "homepage": "https://github.com/eddychen86/opencode2-pstack#readme",
@@ -9,7 +9,8 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./tui": "./src/tui.ts"
   },
   "files": ["src", "docs", "vendor", "upstream.json", "THIRD_PARTY_NOTICES.md"],
   "engines": {
@@ -24,6 +25,7 @@
   },
   "dependencies": {
     "@opencode/plugin": "^2.6.0",
+    "jsonc-parser": "^3.3.1",
     "yaml": "^2.8.0"
   },
   "devDependencies": {

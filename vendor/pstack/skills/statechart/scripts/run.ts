@@ -190,14 +190,18 @@ async function findTlc(cwd: string) {
     runChild("mise", args, { cwd, env: { ...process.env, MISE_CEILING_PATHS: cwd } });
   const where = () =>
     Promise.all([mise("where", TLC_TOOL), mise("which", "java", "--tool", JAVA_TOOL)]);
+  const failed = (lead: string, r: ChildResult) =>
+    new Error(
+      `${lead}: ${r.error?.message ?? r.stderr.trim()}\nOr set TLA2TOOLS to the path of tla2tools.jar, and JAVA to a java binary (Java 11 or later).`,
+    );
   let found = await where();
   if (found.some((r) => r.status !== 0)) {
     const r = await mise("install", JAVA_TOOL, TLC_TOOL);
-    if (r.status !== 0)
-      throw new Error(
-        `Cannot find TLC: mise install failed: ${r.error?.message ?? r.stderr.trim()}\nOr set TLA2TOOLS to the path of tla2tools.jar, and JAVA to a java binary (Java 11 or later).`,
-      );
+    if (r.status !== 0) throw failed("Cannot find TLC: mise install failed", r);
     found = await where();
+    // JAVA replaces the java that mise would find.
+    const missing = (JAVA ? found.slice(0, 1) : found).find((r) => r.status !== 0);
+    if (missing) throw failed("Cannot find TLC after mise install", missing);
   }
   return {
     jar: path.join(found[0].stdout.trim(), "tla2tools.jar"),

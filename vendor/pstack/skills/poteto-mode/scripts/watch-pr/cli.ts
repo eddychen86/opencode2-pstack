@@ -1,10 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
-import {
-  Command,
-  CommanderError,
-  InvalidArgumentError,
-  Option,
-} from "commander";
+import { loadCommander } from "../bootstrap.ts";
 import {
   GhGitHubReader,
   WatcherQueryError,
@@ -18,6 +13,9 @@ import {
   verdictFactory,
   type WatchClock,
 } from "./policy.ts";
+
+const { Command, CommanderError, InvalidArgumentError, Option } =
+  await loadCommander();
 import { renderJson, renderPretty } from "./render.ts";
 import type * as T from "./types.ts";
 import { nonEmpty, parsePrNumber } from "./types.ts";

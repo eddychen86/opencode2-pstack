@@ -26,11 +26,11 @@ Subagents always run in the background and report when they go idle. After you l
 
 | Cursor | OpenCode |
 | --- | --- |
-| `subagent_type: generalPurpose` | `agent: "generalPurpose"` |
-| `subagent_type: "poteto-agent"`, `"comment-sicko"` | `agent: "poteto-agent"`, `agent: "comment-sicko"` |
-| `readonly: true` | `agent: "generalPurpose-readonly"`. It keeps `shell`, so the brief also says "do not edit files", and you check `git status` afterward. |
-| `readonly: false` | `agent: "generalPurpose"` |
-| `environment: "cloud"` | A local worktree. Create it with `git worktree add` or `tools.opencode.worktree_create`, and put its absolute path in the brief as the only place the worker may write. |
+| `subagent_type: generalPurpose` | `agent: "pstack:generalPurpose"` |
+| `subagent_type: "poteto-agent"`, `"comment-sicko"` | `agent: "pstack:poteto-agent"`, `agent: "pstack:comment-sicko"` |
+| `readonly: true` | `agent: "pstack:generalPurpose-readonly"`. It keeps `shell`, so the brief also says "do not edit files", and you check `git status` afterward. |
+| `readonly: false` | `agent: "pstack:generalPurpose"` |
+| `environment: "cloud"` | A local worktree. Create it with `git worktree add` or `tools.opencode.worktree_create`, and name it in the brief, as in Worktrees below. |
 | `environment: "local"` | Omit. |
 | `cloud_base_branch: <b>` | Create the worktree from `<b>`. |
 | `run_in_background: true` | Omit. |
@@ -38,6 +38,14 @@ Subagents always run in the background and report when they go idle. After you l
 | `file_attachments` | List the paths in the brief. |
 
 Subagents nest two levels deep by default. At the limit `subagent` fails, so do the work in place and say so. The user can raise `experimental.subagent_depth` in `opencode.jsonc`.
+
+### Worktrees
+
+A subagent starts in this session's folder unless its brief names another one. For every worker that has its own worktree:
+
+1. Create the worktree first. The main checkout does not count as one.
+2. Put `Worktree: <absolute path>` on a line of its own in the brief, and say that the worker may write only there. The plugin moves the worker into that folder and checks it before the worker's first step.
+3. When the call fails with `pstack did not start the subagent`, no work was done. Correct the path or create the worktree, then call again. Never remove the line to get past the error. When you cannot fix it, stop that worker's task and report it.
 
 ## Models
 
@@ -62,10 +70,26 @@ Follow its steps with these changes:
 - Detect. `opencode models` lists the models. `tools.opencode.models` also gives each one's variants. Write a model as `provider/model#variant`.
 - Defaults. When none of the default families is on this machine, propose real models from the list: the strongest coding model for the code roles, a cheaper one for `swarm workers`, and one model from each vendor for the panels.
 - Budget. The effort token is the variant. Move it on the same ladder, and use the nearest variant the model has.
-- Write. Write the models file that `This session` names, with no frontmatter: the comment lines, the `# defaults: 3` line, the `# budget` line, and one line per role from step 5. It applies the next time a pstack skill starts.
-- Backups. `A -> B -> C` is one seat: the subagent starts on `A`, and moves to `B` and then `C` when calls fail. A comma starts another seat, so `A -> B, C` is two subagents. Two roles that start on the same model and effort share the first role's chain. `inherit-parent` and `auto` cannot be in a chain. Offer backups only when the user asks, and keep the ones in an existing file.
-- `fallback: B -> C`. This extra line is not a retired role, so keep it. It covers pstack sessions whose model starts no chain, such as the main session, which then stays on the new model.
+- Write. The models file that `This session` names is JSONC with named presets, not a rule. Its shape is below. Ask which preset to write, and offer the current one, the other names in the file, and a new name. Change only that preset, and keep every other preset, setting, and comment. With a new name, ask whether it becomes the default. It applies the next time a pstack skill starts, or at once with `/pstack:preset <name>`.
+- Current state. When the file does not exist but `pstack-models.md` in the same folder does, that is the file of an earlier version. Take its roles as the current choices, `A -> B` chains included, and write them as the preset `default`. Then tell the user that the old file no longer counts, and leave it there.
+- `# defaults` and `# budget`. The file has no `# defaults` line. Write the budget as a comment in the preset, `// budget: medium (high)`.
+- Backups. A `model` list is one seat: the subagent starts on the first model, and moves to the next one when calls fail. A role with a list of seats starts one subagent per seat. Two roles that start on the same model and effort share the first role's chain. `inherit-parent` and `auto` cannot be in a chain. Offer backups only when the user asks, from another provider where there is one, because models of one provider can share a quota, and keep the ones in an existing file.
+- `fallback`. This extra role is not a retired one, so keep it. It covers pstack sessions whose model starts no chain, such as the main session, which then stays on the new model.
 - What moves: a login, quota, rate limit, server, or network error, and a request the provider rejects. A content filter, a cancelled run, and a TLS certificate error do not.
+
+```jsonc
+{
+  "preset": "default", // for sessions where the user has not chosen one
+  "presets": {
+    "default": {
+      // budget: medium (high)
+      "bug-fix": { "model": [{ "id": "provider/model", "variant": "high" }, { "id": "provider/backup", "variant": "high" }] },
+      "arena runners": [{ "model": "provider/model#high" }, { "model": "other/model#high" }]
+    },
+    "cheap": { "extends": "default", "bug-fix": { "model": "provider/small#medium" } }
+  }
+}
+```
 
 ## Automations
 
@@ -74,7 +98,7 @@ OpenCode's own automations replace `/loop`, Cursor Automations, `/automate`, and
 - `/loop 1h <prompt>`: `create({ name, trigger: { type: "every", every: "1 hour" }, action: { type: "prompt", prompt } })`. The prompt comes back to this session. Put the exit check in the prompt, and tell it to delete the automation by ID once the check passes. The shortest interval is one minute. Set `expires` when the loop has a natural end.
 - One wake later: `trigger: { type: "at", at: "in 20 minutes" }`.
 - A schedule: `trigger: { type: "cron", cron: "0 9 * * 1-5" }`.
-- A fresh agent for each run: `action: { type: "prompt", prompt, to: { subagent: "poteto-agent" } }`.
+- A fresh agent for each run: `action: { type: "prompt", prompt, to: { subagent: "pstack:poteto-agent" } }`.
 - An outside event: `trigger: { type: "event", server, event }` when `tools.opencode.list_mcp_events` shows one. Otherwise poll with a `code` action, which costs no model call until it returns `send`.
 - A background `shell` command or a subagent already wakes this session when it finishes, so a watcher such as `gh pr checks --watch` needs no automation. Keep the loop as the fallback heartbeat.
 
@@ -91,6 +115,7 @@ For **make-bot-ui**, the OpenCode session is the bot. Skip the webhook routine, 
 | Cursor | OpenCode |
 | --- | --- |
 | `.cursor/skills/`, `~/.cursor/skills/` | `.opencode/skills/`, `~/.config/opencode/skills/` |
+| `.cursor/worktrees/` | `git worktree list` shows every worktree and its path. `tools.opencode.worktree_create` puts them in `~/.local/share/opencode/worktree/`, or in the folder that `worktree.directory` in `opencode.jsonc` names. |
 | `~/.cursor/plugins/`, `.cursor-plugin/plugin.json` | `<package>` and `<package>/package.json`. Never edit a skill there from **reflect** or **correct**. |
 | `.cursor/rules/*.mdc`, always-applied rules | `AGENTS.md`. OpenCode does not read `.mdc` files. |
 | `https://github.com/cursor/plugins/blob/main/pstack/<path>` | `<pstack>/<path>`. Read the local copy. Give the user the URL when they need a link. |
@@ -104,7 +129,7 @@ OpenCode has no Bugbot, Cursor cloud agents, Custom Modes, or built-in PR tool. 
 | Cursor | OpenCode |
 | --- | --- |
 | Bugbot | Its comments on a GitHub PR are ordinary review threads, so triage them with the forge command that the step gives. Skip a step that starts, waits for, or configures Bugbot when the PR has no Bugbot check or comment. |
-| Cursor cloud agents | A `poteto-agent` in its own worktree, as in Subagent fields. Skip a step that needs the cloud agent itself, such as its dashboard or its own machine. |
+| Cursor cloud agents | A `pstack:poteto-agent` in its own worktree, as in Worktrees. Skip a step that needs the cloud agent itself, such as its dashboard or its own machine. |
 | Custom Mode for `/poteto-mode` | The skill stays in this session once loaded, and after a compaction a note here says which skills to load again. In a new session, type `/pstack:poteto-mode` again. |
 | A built-in PR tool | The forge command that the step gives, such as `gh pr create`. That is not a skip. |
 | `SendToUser` | Your reply. Never ask for a secret in chat. Name the environment variable the user should set. |

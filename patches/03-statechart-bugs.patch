@@ -1,0 +1,40 @@
+diff --git a/pstack/skills/statechart/scripts/lean/ir.ts b/pstack/skills/statechart/scripts/lean/ir.ts
+index 8fb9e1c..4f022f6 100644
+--- a/pstack/skills/statechart/scripts/lean/ir.ts
++++ b/pstack/skills/statechart/scripts/lean/ir.ts
+@@ -373,7 +373,7 @@ export const shortName = (name: string): string => {
+ 
+ export const firstSentence = (doc: string): string => {
+   const clean = doc.replace(/\s+/g, " ").trim();
+-  const match = clean.match(/^(.+?[.!?])(?:\s|$)/);
++  const match = clean.match(/^(.+?(?<!\b(?:cf|e\.g|i\.e|resp|viz|vs|w\.r\.t))[.!?])(?:\s|$)/i);
+   return match ? match[1] : clean;
+ };
+ 
+diff --git a/pstack/skills/statechart/scripts/run.ts b/pstack/skills/statechart/scripts/run.ts
+index 45e13dc..dcf39eb 100644
+--- a/pstack/skills/statechart/scripts/run.ts
++++ b/pstack/skills/statechart/scripts/run.ts
+@@ -190,14 +190,18 @@ async function findTlc(cwd: string) {
+     runChild("mise", args, { cwd, env: { ...process.env, MISE_CEILING_PATHS: cwd } });
+   const where = () =>
+     Promise.all([mise("where", TLC_TOOL), mise("which", "java", "--tool", JAVA_TOOL)]);
++  const failed = (lead: string, r: ChildResult) =>
++    new Error(
++      `${lead}: ${r.error?.message ?? r.stderr.trim()}\nOr set TLA2TOOLS to the path of tla2tools.jar, and JAVA to a java binary (Java 11 or later).`,
++    );
+   let found = await where();
+   if (found.some((r) => r.status !== 0)) {
+     const r = await mise("install", JAVA_TOOL, TLC_TOOL);
+-    if (r.status !== 0)
+-      throw new Error(
+-        `Cannot find TLC: mise install failed: ${r.error?.message ?? r.stderr.trim()}\nOr set TLA2TOOLS to the path of tla2tools.jar, and JAVA to a java binary (Java 11 or later).`,
+-      );
++    if (r.status !== 0) throw failed("Cannot find TLC: mise install failed", r);
+     found = await where();
++    // JAVA replaces the java that mise would find.
++    const missing = (JAVA ? found.slice(0, 1) : found).find((r) => r.status !== 0);
++    if (missing) throw failed("Cannot find TLC after mise install", missing);
+   }
+   return {
+     jar: path.join(found[0].stdout.trim(), "tla2tools.jar"),

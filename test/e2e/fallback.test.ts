@@ -62,7 +62,7 @@ const usePstack = (id: string, text: string) => opencode.api("POST", `/api/sessi
 /** A pstack session whose model calls `subagent` with this model, the way a pstack skill does. */
 async function spawn(tag: string, model: string) {
   const parent = await session("alpha/parent");
-  await usePstack(parent.id, `[[${tag}]] SPAWN generalPurpose ${model} END`);
+  await usePstack(parent.id, `[[${tag}]] SPAWN pstack:generalPurpose ${model} END`);
   const child = await until(`${tag} child`, async () => (await opencode.api("GET", `/api/session?parentID=${parent.id}`))[0]);
   return { parent: parent.id as string, child: child.id as string };
 }

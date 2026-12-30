@@ -39,7 +39,7 @@ tools.automation.create({
         state: { last: next.ts },
         send: {
           prompt: "Load the pstack:triage-issue-reports skill with the skill tool and follow it for this run. Configuration: " + args.config + ". Trigger: " + JSON.stringify(trigger),
-          to: { subagent: "poteto-agent" },
+          to: { subagent: "pstack:poteto-agent" },
         },
       };
     `,

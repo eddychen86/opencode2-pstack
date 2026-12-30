@@ -1,0 +1,23 @@
+{
+  // 請把模型換成 `opencode models` 列出、你有權限使用的模型。
+  "preset": "quality", // 新 session 的預設值
+  "presets": {
+    "quality": {
+      "feature, refactoring": { "model": "openai/gpt-6.3-astra#high" },
+      // "model" 清單是備援順序：前一個失敗才換下一個
+      "bug-fix": { "model": ["openai/gpt-6.3-astra#high", "openai/gpt-6.2-sol#high"] },
+      "perf-issue": { "model": "openai/gpt-6.3-astra#high" },
+      "hillclimb": { "model": "openai/gpt-6.3-astra#high" },
+      "judgment and prose": { "model": "openai/gpt-6.3-astra#high" },
+      "swarm workers": { "model": "openai/gpt-6.2-sol#medium" },
+      // 以下角色的每一項是一席
+      "arena runners": [{ "model": "openai/gpt-6.3-astra#medium" }, { "model": "openai/gpt-6.2-sol#high" }],
+      "arena cross-judge pool": [{ "model": "openai/gpt-6.3-astra#medium" }, { "model": "openai/gpt-6.2-sol#high" }],
+      "interrogate reviewers": [{ "model": "openai/gpt-6.3-astra#medium" }, { "model": "openai/gpt-6.2-sol#high" }]
+    },
+    "cheap": {
+      "extends": "quality", // 其餘角色沿用 quality
+      "bug-fix": { "model": "openai/gpt-6.2-sol#low" }
+    }
+  }
+}
