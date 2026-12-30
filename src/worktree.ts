@@ -1,6 +1,6 @@
 // Reads the worktree that a subagent's brief names, and checks that a subagent can work there.
-import { existsSync, statSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { isAbsolute, join, resolve } from "node:path";
 
 /** The path on the brief's `Worktree: <path>` line. OpenCode puts its own line above the brief. */
 export function worktreeOf(brief: string): string | undefined {
@@ -11,6 +11,10 @@ export function worktreeOf(brief: string): string | undefined {
 export function worktreeProblem(path: string): string | undefined {
   if (!isAbsolute(path)) return `\`${path}\` is not an absolute path`;
   if (!statSync(path, { throwIfNoEntry: false })?.isDirectory()) return `\`${path}\` is not a folder`;
-  // A linked worktree has a `.git` file, and a main checkout has a `.git` folder.
-  if (!existsSync(join(path, ".git"))) return `\`${path}\` is not the root of a Git worktree`;
+  const git = statSync(join(path, ".git"), { throwIfNoEntry: false });
+  if (!git) return `\`${path}\` is not the root of a Git worktree`;
+  if (git.isDirectory()) return `\`${path}\` is a main checkout, not a worktree of its own`;
+  // A submodule has a `.git` file too. Only a linked worktree's Git folder has `commondir`, and it is gone once the worktree is pruned.
+  const gitDir = readFileSync(join(path, ".git"), "utf8").match(/^gitdir: (.+)$/m)?.[1];
+  if (!gitDir || !existsSync(join(resolve(path, gitDir), "commondir"))) return `\`${path}\` is not a linked Git worktree`;
 }

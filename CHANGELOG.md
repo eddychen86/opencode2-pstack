@@ -7,7 +7,7 @@ Each version lists what it adds, changes, and fixes. **Breaking** marks a change
 ### Added
 
 - Presets of models. `~/.config/opencode/opencode2-pstack.jsonc` holds one or more named presets, and `/pstack:preset` chooses one for the current session. `pstack-models.md` still works until that file exists.
-- A brief with a `Worktree: <path>` line starts its subagent inside that Git worktree. With a wrong path the subagent does not start, and the parent hears why.
+- A brief with a `Worktree: <path>` line starts its subagent inside that Git worktree. When the path is wrong or is the main checkout, the subagent does not start, and the parent hears why.
 - `demo/`, a small project for trying a checkout with real models.
 
 ### Changed

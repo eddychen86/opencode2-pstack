@@ -69,6 +69,12 @@ test("a wrong worktree stops the subagent before it exists, and says why", async
   expect(existsSync(join(out, "wrong"))).toBe(false);
 }, 60_000);
 
+test("the main checkout does not count as a worktree", async () => {
+  const { state, children } = await spawn("main", "pstack:poteto-agent", opencode.project);
+  expect(JSON.stringify(state.error)).toContain("is a main checkout");
+  expect(children).toEqual([]);
+}, 60_000);
+
 test("a short agent name starts pstack's agent", async () => {
   const { children } = await spawn("short", "poteto-agent");
   expect(children.map((child) => child.agent)).toEqual(["pstack:poteto-agent"]);
