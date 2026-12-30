@@ -216,6 +216,7 @@ A `pstack-models.md` from an earlier version still works until `opencode2-pstack
 
 How a move works:
 
+- Pick a backup from another provider. Models of one provider can share a quota, and then the backup fails too.
 - A login, quota, or request error moves at once. A rate limit, server error, or lost connection gets up to three tries first, fewer in a long chain.
 - The same session goes on from the step that failed, so tools that already ran do not run again.
 - The parent session gets a note that names both models and the reason.
