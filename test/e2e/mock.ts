@@ -76,6 +76,7 @@ export function startMock(sideEffects: string) {
         if (code) return callTool(model, "execute", { code: atob(code) });
         return skill ? callTool(model, "skill", { id: skill }) : say(model, "SCRIPT_DONE");
       }
+      if (model === "writer") return ranTool ? say(model, "WROTE") : callTool(model, "write", { path: `${tag}.txt`, content: "made by a subagent" });
       if (model === "where") return ranTool ? say(model, "LOOKED") : callTool(model, "shell", { command: `pwd -P > ${join(sideEffects, tag)}`, description: "where am I" });
       if (model === "steered") call.status = 401;
       const status = model.startsWith("tool-") && !ranTool ? undefined : Number(model.match(/http(\d+)/)?.[1]);
