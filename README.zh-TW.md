@@ -381,7 +381,12 @@ bun run check
 bun scripts/sync-upstream.ts <cursor/plugins 的本機 clone> <commit>
 ```
 
-已在 macOS 和 Linux 上以 OpenCode 2.6.0 和 2.6.7 測試。
+已在 macOS 和 Linux 上以 OpenCode 2.6.0 和 2.7.0 測試。
+
+發布新版本：
+
+1. 在 [CHANGELOG.md](./CHANGELOG.md) 把 `Unreleased` 改成版本和日期，例如 `0.3.0 - 2027-01-05`，並把 `package.json` 改成相同版本。
+2. 合併到 `main` 後，在 `main` 的 commit 加上 tag（例如 `v0.3.0`）並推送。workflow 會用該段內容建立 GitHub Release；tag 不在 `main` 上或缺少該段時會失敗。
 
 ## 授權
 

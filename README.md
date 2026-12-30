@@ -381,7 +381,12 @@ They do not judge the work of a real model.
 bun scripts/sync-upstream.ts <cursor/plugins checkout> <commit>
 ```
 
-Tested on macOS and Linux with OpenCode 2.6.0 and 2.6.7.
+Tested on macOS and Linux with OpenCode 2.6.0 and 2.7.0.
+
+To release a version:
+
+1. In [CHANGELOG.md](./CHANGELOG.md), rename `Unreleased` to the version and its date, such as `0.3.0 - 2027-01-05`. Set the same version in `package.json`.
+2. Merge that into `main`, then tag the commit on `main`, such as `v0.3.0`, and push the tag. A workflow turns that section into the GitHub release. It fails when the tag is not on `main` or the section is missing.
 
 ## License
 
