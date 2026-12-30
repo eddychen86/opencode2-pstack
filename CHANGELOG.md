@@ -2,7 +2,7 @@
 
 Each version lists what it adds, changes, and fixes. **Breaking** marks a change that can need an edit on your side.
 
-## Unreleased
+## 0.3.0 - 2026-12-30
 
 ### Added
 

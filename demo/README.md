@@ -7,7 +7,7 @@
 需要 [Bun](https://bun.sh)、Git，以及已登入模型供應商的 OpenCode 2.6 以上。
 
 ```sh
-git clone -b feat/adopt-from-other-ports https://github.com/eddychen86/opencode2-pstack.git
+git clone https://github.com/eddychen86/opencode2-pstack.git
 cd opencode2-pstack
 bun install
 bun demo/setup.ts
