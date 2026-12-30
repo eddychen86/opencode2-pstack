@@ -43,7 +43,7 @@ Subagents nest two levels deep by default. At the limit `subagent` fails, so do 
 
 A subagent starts in this session's folder unless its brief names another one. For every worker that has its own worktree:
 
-1. Create the worktree first.
+1. Create the worktree first. The main checkout does not count as one.
 2. Put `Worktree: <absolute path>` on a line of its own in the brief, and say that the worker may write only there. The plugin moves the worker into that folder and checks it before the worker's first step.
 3. When the call fails with `pstack did not start the subagent`, no work was done. Correct the path or create the worktree, then call again. Never remove the line to get past the error. When you cannot fix it, stop that worker's task and report it.
 
@@ -115,6 +115,7 @@ For **make-bot-ui**, the OpenCode session is the bot. Skip the webhook routine, 
 | Cursor | OpenCode |
 | --- | --- |
 | `.cursor/skills/`, `~/.cursor/skills/` | `.opencode/skills/`, `~/.config/opencode/skills/` |
+| `.cursor/worktrees/` | `git worktree list` shows every worktree and its path. `tools.opencode.worktree_create` puts them in `~/.local/share/opencode/worktree/`, or in the folder that `worktree.directory` in `opencode.jsonc` names. |
 | `~/.cursor/plugins/`, `.cursor-plugin/plugin.json` | `<package>` and `<package>/package.json`. Never edit a skill there from **reflect** or **correct**. |
 | `.cursor/rules/*.mdc`, always-applied rules | `AGENTS.md`. OpenCode does not read `.mdc` files. |
 | `https://github.com/cursor/plugins/blob/main/pstack/<path>` | `<pstack>/<path>`. Read the local copy. Give the user the URL when they need a link. |
