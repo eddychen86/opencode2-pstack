@@ -31,8 +31,10 @@ A change to documents or settings alone needs only the checks that read them.
 Write every evidence file outside the repository, such as in a folder that `mktemp -d` makes. Then call `pstack_verdict` once:
 
 - `PASS`: you ran it, and it does what it says.
-- `PASS+NOTES`: the same, with something small that can wait. Put it in the report.
-- `FAIL`: a user would hit a bug, a check fails, or you could not run it. Say how to see it.
+- `PASS+NOTES`: the same, with something small that can wait. Put it in the report. A check that fails in the same way on the base, for a reason that has nothing to do with this change, belongs here.
+- `FAIL`: a user would hit a bug, a check fails because of this change, or you could not run it. Say how to see it.
+
+Set `sensitive` when the change alters how people sign in, what they are allowed to do, or how a payment is taken, wherever the code is. The user then has to approve the merge, so leave it out for anything else. A price or a discount is not a payment.
 
 A pass needs a file as evidence: a recording or a screenshot for a user interface, a terminal log for a command line, and test output for the rest. When a call to `pstack_verdict` is refused, correct what it names. Never make up evidence.
 

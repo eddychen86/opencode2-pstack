@@ -11,7 +11,7 @@ const NEEDED = { ui: ["recording", "screenshot"], cli: ["terminal", "recording"]
 type Surface = keyof typeof NEEDED;
 const RESULTS = ["PASS", "PASS+NOTES", "FAIL"] as const;
 
-export type Submission = { pr: string; result: (typeof RESULTS)[number]; surface: Surface; report: string; evidence: { type: EvidenceType; path: string }[] };
+export type Submission = { pr: string; result: (typeof RESULTS)[number]; surface: Surface; report: string; /** What makes it need the user's approval. */ sensitive?: string; evidence: { type: EvidenceType; path: string }[] };
 export type Verdict = Omit<Submission, "pr" | "evidence"> & {
   sha: string;
   patch: string;
@@ -31,6 +31,7 @@ export const SUBMISSION = {
     result: { type: "string", enum: [...RESULTS] },
     surface: { type: "string", enum: Object.keys(NEEDED), description: "What the change touches. `ui` when any screen changes, `cli` for a command line, `other` for the rest." },
     report: { type: "string", minLength: 1, description: "What you ran, and what you saw. For FAIL, how to see the failure." },
+    sensitive: { type: "string", description: "Only when the change alters how people sign in, what they are allowed to do, or how a payment is taken: one sentence on what. A price or a discount is not a payment. The user must then approve it, and nobody can take the mark back." },
     evidence: {
       type: "array",
       description: "Files that show it. A pass needs a recording or a screenshot for `ui`, a terminal log for `cli`, and test output for `other`. The output of a linter or a formatter alone is not evidence.",

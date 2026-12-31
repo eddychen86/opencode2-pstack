@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { SENSITIVE } from "../../src/boundaries.ts";
 import { currentVerdict, type Verdict } from "../../src/evidence.ts";
 import { pullRequestOf } from "../../src/gate.ts";
 import { checksProblem, patchOf, repoOf } from "../../src/github.ts";
@@ -7,14 +8,30 @@ import { readGate } from "../../src/settings.ts";
 
 test("the project's settings win over the user's, value by value", () => {
   const read = (...texts: (string | undefined)[]) => readGate(texts.map((text, index) => ({ name: `file${index}`, text })));
-  expect(read(undefined, undefined).gate).toEqual({ merge: "block", uiDriver: "playwright" });
-  expect(read('{ "gate": { "merge": "off", "uiDriver": "browse" } }', '{ "gate": { "merge": "warn" }, } // ok').gate).toEqual({ merge: "warn", uiDriver: "browse" });
+  expect(read(undefined, undefined).gate).toEqual({ merge: "block", onePrPerBug: "block", uiDriver: "playwright", ciReruns: 1, sensitivePaths: [...SENSITIVE] });
+  expect(read('{ "gate": { "merge": "off", "uiDriver": "browse" } }', '{ "gate": { "merge": "warn" }, } // ok').gate).toMatchObject({ merge: "warn", uiDriver: "browse" });
 });
 
 test("a wrong setting keeps the safe value, and is named", () => {
   const { gate, problems } = readGate([{ name: "A", text: '{ "gate": { "merge": "no", "marge": "off" } }' }, { name: "B", text: '{\n"gate": {\n' }]);
   expect(gate.merge).toBe("block");
   expect(problems).toEqual(['A: `gate.merge` is "no", not "block" or "warn" or "off".', "A: `gate.marge` is not a setting.", expect.stringContaining("B cannot be read")]);
+});
+
+test("both files add sensitive paths, and only the user's takes a built-in one away", () => {
+  const read = (user: unknown, project: unknown) =>
+    readGate([
+      { name: "user", isUser: true, text: JSON.stringify({ gate: user }) },
+      { name: "project", text: JSON.stringify({ gate: project }) },
+    ]);
+  const { gate, problems } = read({ sensitivePaths: ["!session", "admin"] }, { sensitivePaths: ["*.pem"], ciReruns: 0 });
+  expect(problems).toEqual([]);
+  expect(gate.sensitivePaths).toEqual([...SENSITIVE.filter((path) => path !== "session"), "admin", "*.pem"]);
+  expect(gate.ciReruns).toBe(0);
+  const refused = read({ sensitivePaths: ["!sesion"], ciReruns: -1 }, { sensitivePaths: ["!auth", "x"] });
+  expect(refused.gate).toMatchObject({ ciReruns: 1, sensitivePaths: [...SENSITIVE, "x"] });
+  expect(refused.problems).toEqual([expect.stringContaining("no built-in entry `sesion`"), expect.stringContaining("`gate.ciReruns` is -1"), expect.stringContaining("only the user's own file can")]);
+  expect(read({ sensitivePaths: "auth" }, { sensitivePaths: [""] }).problems).toHaveLength(2);
 });
 
 test("a file with only gate settings says nothing about models", () => {

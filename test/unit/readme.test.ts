@@ -11,6 +11,6 @@ const isPrinciple = (name: string) => name.startsWith("principle-");
 test.each(["README.md", "README.zh-TW.md"])("%s lists every skill, and counts them right", (file) => {
   const text = readFileSync(join(ROOT, file), "utf8");
   const listed = [...text.matchAll(/^\| `\/pstack:([\w-]+)` \|/gm)].map((match) => match[1]);
-  expect(listed.sort()).toEqual([...skills.filter((name) => !isPrinciple(name)), "evidence", "loop", "preset", "skip-gate"].sort());
+  expect(listed.sort()).toEqual([...skills.filter((name) => !isPrinciple(name)), "approve", "evidence", "loop", "preset", "review", "skip-gate"].sort());
   for (const count of [skills.length, pstack.length, skills.filter(isPrinciple).length]) expect(text).toMatch(new RegExp(`\\b${count}\\b`));
 });

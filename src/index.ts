@@ -303,6 +303,38 @@ export default Plugin.define({
     });
 
     commands.push({
+      name: `${PREFIX}review`,
+      description: "List the pull requests that wait for you, and what happened since you last looked",
+      execute: async ({ sessionID }) => {
+        await tell(sessionID, await gate.review(sessionID).catch((error) => `pstack cannot list the pull requests: ${error.message}.`));
+      },
+    });
+
+    commands.push({
+      name: `${PREFIX}approve`,
+      description: "Approve a pull request that touches sign-in, payment, secrets, or the gate itself, such as /pstack:approve 12",
+      execute: async ({ sessionID, prompt }) => {
+        const [, pr, reason = ""] = prompt.text.trim().match(/^(#?\d+)(?:\s+([\s\S]+))?$/) ?? [];
+        if (!pr) {
+          await tell(sessionID, `Name the pull request, such as \`/${PREFIX}approve 12\`. \`/${PREFIX}review\` lists those that wait for you.`);
+          return;
+        }
+        const found = await gate.approval(sessionID, pr).catch((error) => ({ text: `pstack cannot show this pull request: ${error.message}.`, change: undefined, cwd: "" }));
+        await tell(sessionID, found.text);
+        const { change, cwd } = found;
+        if (!change) return;
+        const options = [
+          { value: "approve", label: "Approve", description: "It may merge as it is now, once a verifier has passed it" },
+          { value: "wait", label: "Not now", description: "It stays on the list" },
+        ];
+        const { answer } = await ask(sessionID, `Approve PR ${change.number}?`, { key: "answer", type: "string", title: "Answer", required: true, options });
+        void answer
+          .then(async (choice) => (choice === "approve" ? tell(sessionID, await gate.approve(cwd, change, reason)) : undefined))
+          .catch((error) => console.error("pstack approve:", error));
+      },
+    });
+
+    commands.push({
       name: `${PREFIX}skip-gate`,
       description: "Let one pull request merge without a verdict, such as /pstack:skip-gate 12 only the README changes",
       execute: async ({ sessionID, prompt }) => {
@@ -417,9 +449,16 @@ export default Plugin.define({
         if (byId.has(own) && !(await active(sessionID))) await activate(sessionID);
       }
       const isVerifier = event.agent === VERIFIER;
-      if (isVerifier || (await active(sessionID))) event.input = await gate.check({ sessionID, agent: event.agent, tool, input: event.input, isVerifier });
+      if (isVerifier || (await active(sessionID))) event.input = await gate.check({ id: event.id, sessionID, agent: event.agent, tool, input: event.input, isVerifier });
       const isOwnFile = tool === "read" && typeof path === "string" && path.endsWith(".md") && path.startsWith(`${PACKAGE}/`);
       if (isOwnFile && !(await active(sessionID))) await activate(sessionID);
+    });
+
+    await ctx.tool.hook("execute.after", (event) => {
+      const remark = gate.takeRemark(event.id);
+      if (!remark || event.status !== "completed") return;
+      const { content = [] } = event.result;
+      event.result = { ...event.result, content: [...(typeof content === "string" ? [{ type: "text" as const, text: content }] : content), { type: "text", text: remark }] };
     });
 
     // A compaction replaces the text of loaded skills with a summary. This entry stays in every later request.

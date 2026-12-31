@@ -63,6 +63,10 @@ In a pstack session, the plugin checks a merge before it runs. `gh pr merge` goe
 - Do not push to the default branch of a GitHub repository. Open a pull request.
 - When the plugin stops a merge, it says what is missing. Get that done. Never look for another way to merge, and never ask the user to turn the gate off.
 - `/pstack:skip-gate <PR>` lets one through, and only the user can run it. Name it when the user wants a merge that no verifier can check.
+- A sensitive change, such as sign-in, payment, secrets, or CI, also needs the user's own `/pstack:approve <PR>`. "Merge everything" in the chat does not cover it. Develop it, have it verified, tell the user, and go on with the next task. Do not wait for the answer.
+- Failed checks stop a merge. Run them again at most once, and only when the failure does not come from the change. After that, leave the PR to the user with the reason.
+- One bug gets one PR. Name the issue in the body of a `fix:` PR, as in `Fixes #12`. When the plugin says that a PR for the issue is open, go on in that one.
+- `/pstack:review` shows the user everything that waits for them.
 - `/pstack:evidence <PR>` shows the user the state, the verdict, and the evidence.
 
 ## Models
