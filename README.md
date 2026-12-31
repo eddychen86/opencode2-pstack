@@ -68,6 +68,7 @@ Do not load this plugin next to another copy of pstack.
 - 66 skills, each with a command: all 63 from pstack, plus `deslop`, `control-ui`, and `control-cli` from cursor-team-kit. [See the list](#skills).
 - The agent `pstack:coordinator`, which hands out work and changes nothing. [See how](#coordinator).
 - After a bug fix, a search for the same mistake elsewhere, and a pull request that makes it impossible. [See how](#repeated-mistakes).
+- Noodle mode, off by default: works through your list of ready tasks by itself, up to verified pull requests. [See how](#noodle-mode).
 - The subagents `pstack:poteto-agent`, `pstack:verifier`, `pstack:mistake-scout`, `pstack:comment-sicko`, `pstack:generalPurpose`, and `pstack:generalPurpose-readonly`.
 - A merge gate: in a pstack session, an agent can merge a pull request only after another agent has verified it. [See how](#merge-gate).
 - `/pstack:loop` and Benny on OpenCode's own automations.
@@ -135,6 +136,7 @@ The plugin lets agents reach its own folder without a permission prompt. Its own
 | Command | What it does |
 | --- | --- |
 | `/pstack:coordinator` | Turns this session into a coordinator that hands a goal to workers |
+| `/pstack:noodle-mode` | Takes ready tasks from `todos.md` or GitHub Issues by itself, up to verified pull requests |
 | `/pstack:swarm` | Splits work over parallel subagents and returns one report |
 | `/pstack:show-me-your-work` | Logs each decision with its evidence, for you to review later |
 | `/pstack:loop` | Repeats a prompt on an interval until its check passes |
@@ -294,6 +296,43 @@ For a goal with several tasks, `/pstack:coordinator <goal>` turns the session in
 - Its decisions go to `~/.local/share/opencode2-pstack/<project>/<session>/decisions.tsv`. Agents can add rows, and not change them. After a compaction or a restart, the coordinator goes on from there.
 - `/pstack:coordinator off` gives the session its agent and model back.
 
+## Noodle mode
+
+`/pstack:noodle-mode` works through a list of tasks while you are away. It is off until you start it, and nothing starts it by itself. `/pstack:poteto-mode --noodle` does the same. Text after the flags goes to every worker.
+
+Write the tasks into `todos.md`, in the root of the project:
+
+```md
+## Ready
+
+- [ ] Add a CSV export to the orders page
+  Indented lines below belong to the task.
+```
+
+For each open task under `## Ready`, the plugin creates a branch and a worktree, starts a worker, and has another agent verify the result. A failure goes back to the worker once, and after a second one the task is blocked. You merge, and then the plugin ticks the task. The rest of the file stays as it is, and agents cannot edit it. When you change the text of a task during the work, the new text is a new task, and the old work stops and waits for you.
+
+- `--github` takes the open issues with the label `pstack:ready` instead, and shows the state with labels. An issue that was edited after it got the label waits until you set the label again, because anyone can edit their own issue. `--auto` uses GitHub Issues when they are the only tracker it finds, asks you when there are more, and otherwise uses `todos.md`. It does not read Jira or Linear yet.
+- Without a GitHub remote, each task ends as a verified local branch. Merge it with `git merge`, because a squash or a rebase leaves no trace that the plugin could find.
+- `/pstack:noodle-mode` shows how every task stands, and so does `/pstack:review`. `pause` takes no new tasks, and `resume` goes on. `stop` lets the tasks in work finish, and `stop --now` interrupts them and keeps their worktrees. A new start tries blocked tasks again.
+- It works on two tasks at once. It takes no new ones after 8 hours, or while five pull requests wait for you. It pauses after three blocked tasks in a row, or when the model does not answer and has no backup. `--for 3h` changes the time.
+- The session is a [coordinator](#coordinator) until the mode stops. While it runs, no agent in the project can merge, whatever `gate.merge` says, and a user interface needs a recording as evidence.
+- It makes no model call while nothing is ready. After a restart of OpenCode it goes on once OpenCode opens the project again.
+
+The settings go into either [settings file](#merge-gate). These are the defaults:
+
+```jsonc
+{
+  "noodle": {
+    "source": "todo", // or "github" or "auto"
+    "label": "pstack:ready",
+    "checkEvery": "10 minutes",
+    "maxParallel": 2,
+    "maxAwaitingApproval": 5,
+    "stopAfter": "8 hours"
+  }
+}
+```
+
 ## How it works
 
 pstack is written for Cursor: its skills tell the model to use Cursor's tools, models, and automations. This plugin does not rewrite those skills. It loads them almost unchanged, and adds an [adapter](./docs/adapter.md) that tells the model what each Cursor name is in OpenCode. What a text cannot do, the plugin does in code.
@@ -313,7 +352,7 @@ flowchart LR
   yours --> plugin
   subgraph opencode["In OpenCode"]
     skills["66 skills<br/>pstack:*"]
-    commands["73 commands<br/>/pstack:how, /pstack:loop, ..."]
+    commands["74 commands<br/>/pstack:how, /pstack:loop, ..."]
     agents["1 agent, 6 subagents"]
     hooks["Hooks<br/>adapter, backups, compaction, merge gate"]
   end

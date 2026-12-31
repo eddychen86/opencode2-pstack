@@ -3,11 +3,11 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Plugin } from "@opencode/plugin";
 import { GUARD_PREFIX, isBugFix } from "./boundaries.ts";
-import { fromRef } from "./fallback.ts";
 import { type Change, defaultBranch, pullRequestFrom, run } from "./github.ts";
 import { projectOf } from "./log.ts";
 import { addEntries, type Entry, type Mistake, needsGuard, readMistakes, type Report } from "./mistakes.ts";
 import type { Settings } from "./settings.ts";
+import type { Start } from "./start.ts";
 
 type Context = Parameters<Parameters<typeof Plugin.define>[0]["setup"]>[0];
 /** What a scout looks at. `rootID` is the session that hears about it. */
@@ -27,24 +27,14 @@ type Options = {
   correct: string;
   settings: (directory: string) => Promise<Settings>;
   rootOf: (sessionID: string) => Promise<{ id: string; location: { directory: string } }>;
-  /** The model for a role, or undefined for the default. */
-  modelOf: (sessionID: string, role: string) => Promise<string | undefined>;
+  start: Start;
   tell: (sessionID: string, text: string) => Promise<unknown>;
 };
 
-export function createPrevention(ctx: Context, { data, scout, worker, workerRules, correct, settings, rootOf, modelOf, tell }: Options) {
+export function createPrevention(ctx: Context, { data, scout, worker, workerRules, correct, settings, rootOf, start, tell }: Options) {
   const recordOf = async (cwd: string) => join(data, "opencode2-pstack", await projectOf(cwd), "mistakes.tsv");
   const activeKey = async (cwd: string) => `prevent:${await projectOf(cwd)}:active`;
   const assignmentKey = (sessionID: string) => `prevent:scout:${sessionID}`;
-
-  /** Starts a session of its own, next to the subagents of `parentID`. */
-  async function start({ parentID, agent, role, title, directory, text, before }: { parentID?: string; agent: string; role: string; title: string; directory: string; text: string; before?: (sessionID: string) => Promise<unknown> }) {
-    const model = parentID ? await modelOf(parentID, role) : undefined;
-    const { id } = await ctx.session.create({ ...(parentID ? { parentID } : {}), agent, title, location: { directory }, ...(model ? { model: fromRef(model) } : {}) });
-    await before?.(id);
-    await ctx.session.prompt({ sessionID: id, text });
-    return id;
-  }
 
   const known = (mistakes: Map<string, Mistake>) =>
     mistakes.size ? [...mistakes.values()].map(({ name, wrong, right }) => `- \`${name}\`: \`${wrong}\` instead of \`${right}\``).join("\n") : "- none yet";
@@ -160,6 +150,7 @@ export function createPrevention(ctx: Context, { data, scout, worker, workerRule
   return {
     /** After a verdict that passes. */
     passed(change: Change, { prevention }: Settings, sessionID: string) {
+      if (typeof change.number === "string") return; // A local branch has no pull request to read.
       later(sessionID, async () => {
         const root = await rootOf(sessionID);
         if (change.headRefName.startsWith(GUARD_PREFIX)) {

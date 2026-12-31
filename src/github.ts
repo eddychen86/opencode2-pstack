@@ -3,7 +3,8 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 
 export type PullRequest = {
-  number: number;
+  /** The name of the branch, in a project without GitHub. */
+  number: number | string;
   url: string;
   title: string;
   state: "OPEN" | "CLOSED" | "MERGED";
@@ -61,10 +62,31 @@ export async function readChange(cwd: string, pr: PullRequest): Promise<Change> 
   const base = (await run("git", ["ls-remote", remote, `refs/heads/${pr.baseRefName}`], cwd)).split(/\s/)[0];
   if (!base) throw new Error(`the target branch \`${pr.baseRefName}\` is not on \`${remote}\``);
   await run("git", ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", remote, `refs/pull/${pr.number}/head`, `refs/heads/${pr.baseRefName}`], cwd);
+  return withDiff(cwd, pr, base, repoOf(pr.url));
+}
+
+/** Starts the name of a branch that stands in for a pull request, where the project has no GitHub. */
+export const BRANCH = "branch:";
+/** `PR 12`, or the branch. */
+export const nameOf = ({ number }: Pick<PullRequest, "number">) => (typeof number === "number" ? `PR ${number}` : `branch \`${number.slice(BRANCH.length)}\``);
+
+/** A local branch, in the shape of a pull request into the branch of the main checkout. */
+export async function readBranch(cwd: string, name: string, repo: string): Promise<Change> {
+  const git = (...args: string[]) => run("git", args, cwd).then((text) => text.trim());
+  const headRefOid = await git("rev-parse", "--verify", `refs/heads/${name}`);
+  const baseRefName = (await git("worktree", "list", "--porcelain")).match(/^branch refs\/heads\/(.+)$/m)?.[1] ?? "main";
+  const base = await git("rev-parse", "--verify", `refs/heads/${baseRefName}`);
+  const from = await git("merge-base", base, headRefOid);
+  const title = await git("log", "-1", "--format=%s", headRefOid);
+  const pr: PullRequest = { number: `${BRANCH}${name}`, url: `${BRANCH}${name}`, title, state: from === headRefOid ? "MERGED" : "OPEN", headRefOid, headRefName: name, isCrossRepository: false, baseRefName, statusCheckRollup: [] };
+  return withDiff(cwd, pr, base, repo);
+}
+
+async function withDiff(cwd: string, pr: PullRequest, base: string, repo: string): Promise<Change> {
   const from = (await run("git", ["merge-base", base, pr.headRefOid], cwd)).trim();
   const diff = await run("git", ["diff-tree", "-r", "-p", "--binary", "--no-renames", from, pr.headRefOid], cwd);
   const names = await run("git", ["diff-tree", "-r", "-z", "--name-only", "--no-renames", from, pr.headRefOid], cwd);
-  return { ...pr, repo: repoOf(pr.url), base, files: names.split("\0").filter(Boolean), patch: patchOf(diff) };
+  return { ...pr, repo, base, files: names.split("\0").filter(Boolean), patch: patchOf(diff) };
 }
 
 /** A file of a commit, or undefined when the commit does not have it. */
@@ -88,7 +110,7 @@ export async function neededChecks(cwd: string, { url, statusCheckRollup }: Pull
   return needed.length ? needed : statusCheckRollup;
 }
 
-export type Listed = { number: number; url: string; title: string; body: string; mergedAt?: string; files?: { path: string }[] };
+export type Listed = { number: number; url: string; title: string; body: string; headRefName?: string; mergedAt?: string; files?: { path: string }[] };
 export async function listPullRequests(cwd: string, state: "open" | "merged", fields: (keyof Listed)[], repo?: string): Promise<Listed[]> {
   return JSON.parse(await run("gh", ["pr", "list", "--state", state, "--limit", "50", ...(repo ? ["--repo", repo] : []), "--json", fields.join(",")], cwd)) as Listed[];
 }

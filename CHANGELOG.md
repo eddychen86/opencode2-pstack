@@ -6,6 +6,7 @@ Each version lists what it adds, changes, and fixes. **Breaking** marks a change
 
 ### Added
 
+- Noodle mode, off until you start it. `/pstack:noodle-mode` takes the open tasks under `## Ready` in `todos.md` one after the other, or GitHub issues with a label, and brings each one to a verified pull request that only you merge. It also starts with `/pstack:poteto-mode --noodle`. The `noodle` settings change its source and limits.
 - Repeated mistakes become impossible. After a `fix:` pull request passes, `pstack:mistake-scout` looks for the same mistake elsewhere. Once it has happened twice, a worker opens a separate pull request with a guard, and you decide on it. `prevention.afterBugFix` can be `"pr"`, `"record"`, or `"off"`, and `prevention.weeklyScan` adds a weekly look at recent commits.
 - A coordinator. `/pstack:coordinator <goal>` turns the session into `pstack:coordinator`, which splits the goal, starts a worker in its own worktree for each task, has the result verified, and reports. It cannot edit files, commit, push, or merge. `/pstack:coordinator off` goes back. The role `coordinator` in a preset sets its model.
 - A decision log that agents can only add to, outside the repository, at `~/.local/share/opencode2-pstack/<project>/<session>/decisions.tsv`.

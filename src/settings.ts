@@ -1,12 +1,15 @@
-// Reads the `gate` and `prevention` settings. The user's file and the project's file have the same shape, and the project's values win.
+// Reads the `gate`, `prevention`, and `noodle` settings. The user's file and the project's file have the same shape, and the project's values win.
 import { type ParseError, parse, printParseErrorCode } from "jsonc-parser";
 import { SENSITIVE } from "./boundaries.ts";
+import { durationOf } from "./tasks.ts";
 
 const MODES = ["block", "warn", "off"] as const;
 const CHOICES = { merge: MODES, onePrPerBug: MODES, uiDriver: ["playwright", "browse"] } as const;
 const PREVENTION = { afterBugFix: ["pr", "record", "off"], weeklyScan: [true, false] } as const;
 export type Prevention = { /** What happens after a bug fix passes. */ afterBugFix: "pr" | "record" | "off"; weeklyScan: boolean };
-export type Settings = { gate: Gate; prevention: Prevention; problems: string[] };
+/** Times are in milliseconds. */
+export type Noodle = { source: "todo" | "github" | "auto"; label: string; checkEvery: number; maxParallel: number; maxAwaitingApproval: number; stopAfter: number };
+export type Settings = { gate: Gate; prevention: Prevention; noodle: Noodle; problems: string[] };
 export type Mode = (typeof MODES)[number];
 export type Gate = { merge: Mode; onePrPerBug: Mode; uiDriver: "playwright" | "browse"; /** How often the checks of one commit may run again. */ ciReruns: number; sensitivePaths: string[] };
 /** Only the user's own file, with `isUser`, can take away a built-in path. */
@@ -33,6 +36,7 @@ function addPaths(gate: Gate, value: unknown, isUser = false): string[] {
 export function readSettings(layers: readonly Layer[]): Settings {
   const gate: Gate = { merge: "block", onePrPerBug: "block", uiDriver: "playwright", ciReruns: 1, sensitivePaths: [...SENSITIVE] };
   const prevention: Prevention = { afterBugFix: "pr", weeklyScan: false };
+  const noodle: Noodle = { source: "todo", label: "pstack:ready", checkEvery: 10 * 60_000, maxParallel: 2, maxAwaitingApproval: 5, stopAfter: 8 * 3_600_000 };
   const problems: string[] = [];
   /** The settings under this name, and a problem when they are not an object. */
   const groupIn = (root: Record<string, unknown>, group: string, name: string) => {
@@ -55,6 +59,17 @@ export function readSettings(layers: readonly Layer[]): Settings {
       continue;
     }
     for (const [key, value] of groupIn(root, "prevention", name)) choose(prevention, "prevention", PREVENTION, key, value, name);
+    for (const [key, value] of groupIn(root, "noodle", name)) {
+      const shown = `${name}: \`noodle.${key}\` is ${JSON.stringify(value)}, not`;
+      if (key === "source" || !Object.hasOwn(noodle, key)) choose(noodle, "noodle", { source: ["todo", "github", "auto"] }, key, value, name);
+      else if (key === "label") typeof value === "string" && value.trim() ? (noodle.label = value) : problems.push(`${shown} the name of a label.`);
+      else if (key === "checkEvery" || key === "stopAfter") {
+        const time = typeof value === "string" ? durationOf(value) : undefined;
+        if (time && time >= 60_000) noodle[key] = time;
+        else problems.push(`${shown} a time of at least one minute, such as \`"10 minutes"\`.`);
+      } else if (Number.isInteger(value) && (value as number) > 0) noodle[key as "maxParallel" | "maxAwaitingApproval"] = value as number;
+      else problems.push(`${shown} a whole number above zero.`);
+    }
     for (const [key, value] of groupIn(root, "gate", name)) {
       if (key === "sensitivePaths") {
         problems.push(...addPaths(gate, value, isUser).map((problem) => `${name}: \`gate.sensitivePaths\` ${problem}.`));
@@ -68,5 +83,5 @@ export function readSettings(layers: readonly Layer[]): Settings {
       choose(gate, "gate", CHOICES, key, value, name);
     }
   }
-  return { gate, prevention, problems };
+  return { gate, prevention, noodle, problems };
 }

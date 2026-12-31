@@ -84,6 +84,15 @@ export function startMock(sideEffects: string) {
         if (code) return callTool(model, "execute", { code: atob(code) });
         return skill ? callTool(model, "skill", { id: skill }) : say(model, "SCRIPT_DONE");
       }
+      if (model === "noodle") {
+        // A worker runs `fake-work`, and a verifier records a verdict. The task's text says how it ends.
+        const last = messages.at(-1)!;
+        const pr = text.match(/PR: (\S+?)\\n/)?.[1];
+        const task = text.match(/<task.*?>\\n(.*?)\\n<\/task>/)?.[1] ?? "";
+        if (last.role === "tool") return say(model, task.includes("IMPOSSIBLE") ? "I looked.\n**BLOCKED:** there is no such API" : "DONE");
+        if (!pr) return callTool(model, "shell", { command: task.includes("IMPOSSIBLE") ? "true" : "fake-work", description: "work" });
+        return callTool(model, "pstack_verdict", { pr, result: task.includes("BROKEN") ? "FAIL" : "PASS", surface: "other", report: "It adds one.", evidence: [{ type: "test-output", path: join(sideEffects, "evidence.txt") }] });
+      }
       if (model === "writer") return ranTool ? say(model, "WROTE") : callTool(model, "write", { path: `${tag}.txt`, content: "made by a subagent" });
       if (model === "where") return ranTool ? say(model, "LOOKED") : callTool(model, "shell", { command: `pwd -P > ${join(sideEffects, tag)}`, description: "where am I" });
       if (model === "steered") call.status = 401;
