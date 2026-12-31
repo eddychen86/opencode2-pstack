@@ -4,23 +4,31 @@ import { currentVerdict, type Verdict } from "../../src/evidence.ts";
 import { pullRequestOf } from "../../src/gate.ts";
 import { checksProblem, patchOf, repoOf } from "../../src/github.ts";
 import { hasOnlySettings } from "../../src/presets.ts";
-import { readGate } from "../../src/settings.ts";
+import { readSettings } from "../../src/settings.ts";
 
 test("the project's settings win over the user's, value by value", () => {
-  const read = (...texts: (string | undefined)[]) => readGate(texts.map((text, index) => ({ name: `file${index}`, text })));
+  const read = (...texts: (string | undefined)[]) => readSettings(texts.map((text, index) => ({ name: `file${index}`, text })));
   expect(read(undefined, undefined).gate).toEqual({ merge: "block", onePrPerBug: "block", uiDriver: "playwright", ciReruns: 1, sensitivePaths: [...SENSITIVE] });
   expect(read('{ "gate": { "merge": "off", "uiDriver": "browse" } }', '{ "gate": { "merge": "warn" }, } // ok').gate).toMatchObject({ merge: "warn", uiDriver: "browse" });
 });
 
 test("a wrong setting keeps the safe value, and is named", () => {
-  const { gate, problems } = readGate([{ name: "A", text: '{ "gate": { "merge": "no", "marge": "off" } }' }, { name: "B", text: '{\n"gate": {\n' }]);
+  const { gate, problems } = readSettings([{ name: "A", text: '{ "gate": { "merge": "no", "marge": "off" } }' }, { name: "B", text: '{\n"gate": {\n' }]);
   expect(gate.merge).toBe("block");
   expect(problems).toEqual(['A: `gate.merge` is "no", not "block" or "warn" or "off".', "A: `gate.marge` is not a setting.", expect.stringContaining("B cannot be read")]);
 });
 
+test("reads what to do after a bug fix", () => {
+  const read = (prevention: unknown) => readSettings([{ name: "A", text: JSON.stringify({ prevention }) }]);
+  expect(read({}).prevention).toEqual({ afterBugFix: "pr", weeklyScan: false });
+  expect(read({ afterBugFix: "record", weeklyScan: true }).prevention).toEqual({ afterBugFix: "record", weeklyScan: true });
+  expect(read({ afterBugFix: true, weekly: 1 })).toMatchObject({ prevention: { afterBugFix: "pr" }, problems: [expect.stringContaining('not "pr" or "record" or "off"'), expect.stringContaining("is not a setting")] });
+  expect(read([]).problems).toEqual(["A: `prevention` is not an object."]);
+});
+
 test("both files add sensitive paths, and only the user's takes a built-in one away", () => {
   const read = (user: unknown, project: unknown) =>
-    readGate([
+    readSettings([
       { name: "user", isUser: true, text: JSON.stringify({ gate: user }) },
       { name: "project", text: JSON.stringify({ gate: project }) },
     ]);

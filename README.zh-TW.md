@@ -67,7 +67,8 @@ npm install --omit=dev
 
 - 66 個 skills，每個都有對應指令：pstack 全部 63 個，加上 cursor-team-kit 的 `deslop`、`control-ui`、`control-cli`。[查看清單](#skills)。
 - 主管代理 `pstack:coordinator`：只派工，不改任何東西。[說明](#主管代理)。
-- 子代理：`pstack:poteto-agent`、`pstack:verifier`、`pstack:comment-sicko`、`pstack:generalPurpose`、`pstack:generalPurpose-readonly`。
+- 修好 bug 後，自動找出其他地方的相同錯誤，並開 PR 讓它不能再發生。[說明](#自動防再犯)。
+- 子代理：`pstack:poteto-agent`、`pstack:verifier`、`pstack:mistake-scout`、`pstack:comment-sicko`、`pstack:generalPurpose`、`pstack:generalPurpose-readonly`。
 - 合併關卡：在使用 pstack 的 session 中，PR 要先經過另一個代理驗證，代理才能合併。[詳細說明](#合併關卡)。
 - `/pstack:loop` 和 Benny 改用 OpenCode 內建的自動化。
 - [Adapter](./docs/adapter.md) 會把 Cursor 的名稱對應到 OpenCode，只加入有使用 pstack 的 session。
@@ -262,6 +263,28 @@ Agent 存取 plugin 自己的資料夾時，不會跳出權限詢問。它的子
 
 它的限制：plugin 只知道證據存在、沒有被換掉，不知道內容是不是真的，所以重要的改動請你自己看一下。代理如果把合併指令藏在腳本裡，仍可能繞過；要封住這一點，請在 GitHub 上也設定必過的檢查。目前只支援 GitHub，而且需要已登入的 `gh`。
 
+## 自動防再犯
+
+代理會模仿 repo 裡現有的寫法，連錯誤也照抄。標題是 `fix:` 的 PR 通過[驗證](#合併關卡)後，plugin 會在背景做這些事：
+
+1. 只能讀取的 `pstack:mistake-scout` 說明這個錯誤是什麼，並搜尋整個 repo。它回報的每一處都附檔案和行號，plugin 會確認那一行真的存在。
+2. 結果寫進 `~/.local/share/opencode2-pstack/<專案>/mistakes.tsv`，換 session 也會繼續累計。這次的 bug 算一次。你糾正代理時，它也應該記進去，但這一項沒有程式強制。
+3. 累計兩次以上，就由開發代理在 `prevent/` 分支另開一個 PR，修好其他位置，並加上最有效的防護，依序考慮架構、型別、lint、測試，最後才是文件。它要證明防護在舊程式碼上會失敗。
+4. 要不要合併由你決定，代理必須等你用 `/pstack:approve` 核准。你關閉這個 PR 後，plugin 不會再提出同樣的防護。
+
+每個專案同時只有一個待審的防護 PR，其他的先排隊。修 bug 的 PR 還沒合併時，防護 PR 會疊在它上面。是不是同一種錯誤由模型判斷，所以請看一下 PR 裡列出的位置。每次修 bug 會多一個代理，開防護 PR 則再多兩個。
+
+```jsonc
+{
+  "prevention": {
+    "afterBugFix": "pr", // "record" 只搜尋和記錄，"off" 完全關閉
+    "weeklyScan": false // true：每週另外看一次新的 commit 和審查意見
+  }
+}
+```
+
+每週檢查只在 OpenCode 開著這個專案時執行，沒有新的 commit 就不會執行。
+
 ## 主管代理
 
 目標包含好幾項工作時，用 `/pstack:coordinator <目標>` 把 session 變成只負責派工的主管。它會拆解目標、為每項工作建立 worktree 並啟動開發代理、安排驗證每個 PR，再回報每項工作的狀態。只有一個小改動時，用 `/pstack:poteto-mode` 比較快，也比較省。
@@ -291,7 +314,7 @@ flowchart LR
   subgraph opencode["OpenCode 裡"]
     skills["66 個 skills<br/>pstack:*"]
     commands["73 個指令<br/>/pstack:how、/pstack:loop 等"]
-    agents["1 個代理、5 個子代理"]
+    agents["1 個代理、6 個子代理"]
     hooks["Hooks<br/>adapter、備援、壓縮"]
   end
   plugin --> skills

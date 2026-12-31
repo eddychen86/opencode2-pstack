@@ -8,6 +8,9 @@ export type PullRequest = {
   title: string;
   state: "OPEN" | "CLOSED" | "MERGED";
   headRefOid: string;
+  headRefName: string;
+  /** From another repository. */
+  isCrossRepository: boolean;
   baseRefName: string;
   statusCheckRollup: { /** Of a check run. */ name?: string; /** Of a commit status. */ context?: string; status?: string; conclusion?: string; state?: string }[];
 };
@@ -26,7 +29,7 @@ export function run(program: string, args: string[], cwd: string, input?: string
   });
 }
 
-const FIELDS = "number,url,title,state,headRefOid,baseRefName,statusCheckRollup";
+const FIELDS = "number,url,title,state,headRefOid,headRefName,isCrossRepository,baseRefName,statusCheckRollup";
 
 export async function findPullRequest(cwd: string, selector?: string, repo?: string): Promise<PullRequest> {
   const args = ["pr", "view", ...(selector ? [selector] : []), ...(repo ? ["--repo", repo] : []), "--json", FIELDS];
@@ -88,6 +91,12 @@ export async function neededChecks(cwd: string, { url, statusCheckRollup }: Pull
 export type Listed = { number: number; url: string; title: string; body: string; mergedAt?: string; files?: { path: string }[] };
 export async function listPullRequests(cwd: string, state: "open" | "merged", fields: (keyof Listed)[], repo?: string): Promise<Listed[]> {
   return JSON.parse(await run("gh", ["pr", "list", "--state", state, "--limit", "50", ...(repo ? ["--repo", repo] : []), "--json", fields.join(",")], cwd)) as Listed[];
+}
+
+/** The pull request from this branch of the repository, in any state. */
+export async function pullRequestFrom(cwd: string, branch: string): Promise<{ url: string; state: PullRequest["state"] } | undefined> {
+  const found = JSON.parse(await run("gh", ["pr", "list", "--state", "all", "--head", branch, "--limit", "1", "--json", "url,state"], cwd)) as { url: string; state: PullRequest["state"] }[];
+  return found[0];
 }
 
 /** How often a run of the checks has started, the first time included. */

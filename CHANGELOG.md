@@ -6,6 +6,7 @@ Each version lists what it adds, changes, and fixes. **Breaking** marks a change
 
 ### Added
 
+- Repeated mistakes become impossible. After a `fix:` pull request passes, `pstack:mistake-scout` looks for the same mistake elsewhere. Once it has happened twice, a worker opens a separate pull request with a guard, and you decide on it. `prevention.afterBugFix` can be `"pr"`, `"record"`, or `"off"`, and `prevention.weeklyScan` adds a weekly look at recent commits.
 - A coordinator. `/pstack:coordinator <goal>` turns the session into `pstack:coordinator`, which splits the goal, starts a worker in its own worktree for each task, has the result verified, and reports. It cannot edit files, commit, push, or merge. `/pstack:coordinator off` goes back. The role `coordinator` in a preset sets its model.
 - A decision log that agents can only add to, outside the repository, at `~/.local/share/opencode2-pstack/<project>/<session>/decisions.tsv`.
 - A merge gate. In a pstack session, `gh pr merge` goes through only after the new subagent `pstack:verifier` has recorded a pass, with evidence, on the code as it is now. The gate also stops `--auto`, `--admin`, and a push to the default branch. Set `gate.merge` to `"warn"` or `"off"` to change that.

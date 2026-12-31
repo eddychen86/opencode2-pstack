@@ -67,7 +67,8 @@ Do not load this plugin next to another copy of pstack.
 
 - 66 skills, each with a command: all 63 from pstack, plus `deslop`, `control-ui`, and `control-cli` from cursor-team-kit. [See the list](#skills).
 - The agent `pstack:coordinator`, which hands out work and changes nothing. [See how](#coordinator).
-- The subagents `pstack:poteto-agent`, `pstack:verifier`, `pstack:comment-sicko`, `pstack:generalPurpose`, and `pstack:generalPurpose-readonly`.
+- After a bug fix, a search for the same mistake elsewhere, and a pull request that makes it impossible. [See how](#repeated-mistakes).
+- The subagents `pstack:poteto-agent`, `pstack:verifier`, `pstack:mistake-scout`, `pstack:comment-sicko`, `pstack:generalPurpose`, and `pstack:generalPurpose-readonly`.
 - A merge gate: in a pstack session, an agent can merge a pull request only after another agent has verified it. [See how](#merge-gate).
 - `/pstack:loop` and Benny on OpenCode's own automations.
 - [An adapter](./docs/adapter.md) that maps Cursor's names to OpenCode's. It joins the instructions only in sessions that use pstack.
@@ -262,6 +263,28 @@ The built-in sensitive paths are those that contain `auth`, `login`, `session`, 
 
 What it cannot do: it knows that the evidence exists and has not changed, not that it is true, so look at it for changes that matter. An agent that hides a merge inside a script can get past it. To close that, require passing checks on GitHub too. It covers GitHub only, and it needs `gh`, signed in.
 
+## Repeated mistakes
+
+Agents copy what they find in a repository, mistakes included. After a pull request titled `fix:` passes its [verification](#merge-gate), the plugin does this in the background:
+
+1. `pstack:mistake-scout`, which can only read, names the mistake and searches the whole repository for it. Every place it reports has a file and a line, and the plugin checks that the line exists.
+2. The result goes into `~/.local/share/opencode2-pstack/<project>/mistakes.tsv`, which counts across sessions. The bug itself counts as one. When you correct an agent, it should note that there too, but nothing forces it to.
+3. From two on, a worker opens a separate pull request on a `prevent/` branch. It fixes the other places, and adds the strongest guard that fits: architecture, types, a lint, a test, or a document as the last choice. It shows that the guard fails on the old code.
+4. You decide on that pull request. An agent can merge it only after your `/pstack:approve`. When you close it, the plugin does not propose the same guard again.
+
+A project has one open guard at a time, and the next one waits. While the bug fix is open, the guard's pull request goes on top of it. Whether two places are the same mistake is a model's judgment, so check the list in the pull request. Each bug fix costs one more agent, and a guard costs two.
+
+```jsonc
+{
+  "prevention": {
+    "afterBugFix": "pr", // "record" only searches and counts, "off" does nothing
+    "weeklyScan": false // true: once a week, also look through new commits and reviews
+  }
+}
+```
+
+The weekly look runs only while OpenCode runs with the project open, and only when there are new commits.
+
 ## Coordinator
 
 For a goal with several tasks, `/pstack:coordinator <goal>` turns the session into an agent that only hands out work. It splits the goal, creates a worktree and starts a worker for each task, has each pull request verified, and reports the state of every task. For one small change, `/pstack:poteto-mode` is faster and cheaper.
@@ -291,7 +314,7 @@ flowchart LR
   subgraph opencode["In OpenCode"]
     skills["66 skills<br/>pstack:*"]
     commands["73 commands<br/>/pstack:how, /pstack:loop, ..."]
-    agents["1 agent, 5 subagents"]
+    agents["1 agent, 6 subagents"]
     hooks["Hooks<br/>adapter, backups, compaction, merge gate"]
   end
   plugin --> skills

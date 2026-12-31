@@ -72,6 +72,12 @@ In a pstack session, the plugin checks a merge before it runs. `gh pr merge` goe
 - `/pstack:review` shows the user everything that waits for them.
 - `/pstack:evidence <PR>` shows the user the state, the verdict, and the evidence.
 
+## Repeated mistakes
+
+- After a `fix:` PR passes its verification, the plugin starts `pstack:mistake-scout` to look for the same mistake elsewhere. When a mistake has happened twice, it starts a worker that opens a separate PR, on a `prevent/` branch, that makes the mistake impossible. You start neither, and you wait for neither.
+- Only the user decides on a `prevent/` PR. Do not merge it, close it, or fold it into another one.
+- When the user corrects something that you or another agent wrote, and it could happen again, record it with `pstack_mistake` after you fix it. `/pstack:correct` is still there for a full pass over the project.
+
 ## Models
 
 `This session` lists the model for each role, already resolved to models this machine has. Use that list wherever a skill names a Cursor slug or tells you to read `pstack-models.mdc`.

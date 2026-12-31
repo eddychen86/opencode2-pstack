@@ -3,10 +3,10 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Plugin } from "@opencode/plugin";
-import { isBugFix, issuesOf, sensitiveFiles } from "./boundaries.ts";
+import { GUARD_PREFIX, isBugFix, issuesOf, sensitiveFiles } from "./boundaries.ts";
 import { currentVerdict, evidenceFolder, evidenceProblem, isPass, keepEvidence, type Submission, submissionProblem, type Verdict, writeRecord } from "./evidence.ts";
 import { attemptOf, branchWork, type Change, checksProblem, currentBranch, defaultBranch, findPullRequest, listPullRequests, neededChecks, readChange, readFileAt, repoOf, run } from "./github.ts";
-import { type Gate, type Mode, PROJECT_FILE, readGate } from "./settings.ts";
+import { type Gate, type Mode, PROJECT_FILE, type Settings, readSettings } from "./settings.ts";
 import { type Action, actionsIn, type Merge, type Push, type Rerun, withFlag } from "./shell.ts";
 
 type Context = Parameters<Parameters<typeof Plugin.define>[0]["setup"]>[0];
@@ -27,14 +27,14 @@ const keyOf = ({ repo, number }: Pick<Change, "repo" | "number">) => `gate:${rep
 /** The pull request that a verifier's brief names on its `PR: <number or URL>` line. */
 export const pullRequestOf = (brief: string) => brief.match(/^PR:[ \t]*`?#?(\d+|https?:\/\/\S+?)`?[ \t]*$/m)?.[1];
 
-export function createGate(ctx: Context, { userFile, data, tell }: { userFile: string; data: string; tell: (sessionID: string, text: string) => Promise<unknown> }) {
+export function createGate(ctx: Context, { userFile, data, tell, passed }: { userFile: string; data: string; /** Runs after a pass is recorded. */ passed: (change: Change, settings: Settings, sessionID: string) => void; tell: (sessionID: string, text: string) => Promise<unknown> }) {
   const directoryOf = async (sessionID: string) => (await ctx.session.get({ sessionID })).location.directory;
   const userLayer = () => ({ name: `\`${userFile}\``, isUser: true, text: existsSync(userFile) ? readFileSync(userFile, "utf8") : undefined });
 
   /** The settings that count for a merge into this commit. A pull request cannot relax them, because its own copy is not read. */
   async function settingsAt(cwd: string, commit: string) {
     const text = await readFileAt(cwd, commit, PROJECT_FILE).catch(() => undefined);
-    return readGate([userLayer(), { name: `\`${PROJECT_FILE}\` on the target branch`, text }]);
+    return readSettings([userLayer(), { name: `\`${PROJECT_FILE}\` on the target branch`, text }]);
   }
 
   /** Every value under this prefix. */
@@ -55,7 +55,8 @@ export function createGate(ctx: Context, { userFile, data, tell }: { userFile: s
   /** Why this change is sensitive. A verifier's mark stays on the pull request, whatever changes later. */
   async function sensitiveIn(change: Change, { sensitivePaths }: Gate): Promise<string[]> {
     const marks = (await verdictsOn(change)).flatMap(({ sensitive }) => (sensitive ? [`the verifier says: ${sensitive}`] : []));
-    return [...sensitiveFiles(change.files, sensitivePaths).map((file) => `\`${file}\``), ...new Set(marks)];
+    const guard = change.headRefName?.startsWith(GUARD_PREFIX) ? ["it adds a guard against a repeated mistake, and the user decides on those"] : [];
+    return [...guard, ...sensitiveFiles(change.files, sensitivePaths).map((file) => `\`${file}\``), ...new Set(marks)];
   }
 
   async function verdictProblem(change: Change): Promise<Problem | undefined> {
@@ -139,7 +140,7 @@ export function createGate(ctx: Context, { userFile, data, tell }: { userFile: s
   async function localSettings(cwd: string) {
     const branch = await defaultBranch(cwd).catch(() => undefined);
     const commit = branch && (await run("git", ["rev-parse", `refs/remotes/origin/${branch}`], cwd).catch(() => "")).trim();
-    return commit ? settingsAt(cwd, commit) : readGate([userLayer()]);
+    return commit ? settingsAt(cwd, commit) : readSettings([userLayer()]);
   }
 
   /** The Git folder that all worktrees of a repository share. */
@@ -284,6 +285,7 @@ export function createGate(ctx: Context, { userFile, data, tell }: { userFile: s
       };
       writeRecord(folder, verdict);
       await ctx.storage.set(`${keyOf(change)}:verdict:${at}:${randomUUID()}`, verdict);
+      if (isPass(verdict)) passed(change, await settingsAt(cwd, change.base), sessionID);
       return `Recorded ${verdict.result} on PR ${change.number} at ${head}. The evidence is in ${folder}. It stays on this machine, so describe it in the PR comment, and do not upload it.`;
     },
 
@@ -382,6 +384,14 @@ export function createGate(ctx: Context, { userFile, data, tell }: { userFile: s
       const { gate } = await settingsAt(cwd, change.base);
       const rest = (await changeProblem(cwd, change, gate))?.approval ? ` It is sensitive, so it also needs \`/pstack:approve ${change.number}\`.` : "";
       return `pstack lets PR ${change.number} merge without a verdict, as long as its code stays as it is now.${rest}`;
+    },
+
+    /** The settings on the default branch. */
+    settings: async (directory: string) => localSettings(directory),
+    /** The settings in the working copy. Fast, and good enough to decide what to show. */
+    settingsNow(directory: string): Settings {
+      const file = resolve(directory, PROJECT_FILE);
+      return readSettings([userLayer(), { name: file, text: existsSync(file) ? readFileSync(file, "utf8") : undefined }]);
     },
 
     /** What a verifier needs to know from the settings. */
