@@ -6,6 +6,8 @@ export type AvailableModel = {
 
 /** The line of the models file for sessions whose model starts no chain, such as the main session. */
 export const FALLBACK = "fallback";
+/** The role of the coordinator. pstack's skills have no default for it, so without a value it keeps the session's model. */
+export const COORDINATOR_ROLE = "coordinator";
 const INHERIT = "inherit-parent";
 const EFFORTS = ["low", "medium", "high", "xhigh"];
 

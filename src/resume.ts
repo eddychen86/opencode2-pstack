@@ -28,7 +28,8 @@ export function loadedSkills(messages: readonly Message[], skills: readonly Name
   return skills.filter(({ id, path }) => seen.has(id) || seen.has(path) || earlier.includes(`\`${id}\``)).map(({ id }) => id);
 }
 
-export function resumeNote(loaded: readonly string[]): string {
+/** `log` is the decision log of a coordinator. */
+export function resumeNote(loaded: readonly string[], log?: { file: string; rows: string }): string {
   const others = loaded.filter((id) => id !== MODE).map((id) => `\`${id}\``);
   const lines = ["# pstack after a compaction", "", "A summary replaced earlier messages of this session, and the text of the skills they loaded went with them."];
   if (loaded.includes(MODE)) {
@@ -36,6 +37,10 @@ export function resumeNote(loaded: readonly string[]): string {
       "",
       `This session works in poteto-mode. When that skill's text is not in the conversation, load \`${MODE}\` with the \`skill\` tool before any other work. Then go on from the summary, in the playbook you were in. Do not start the task again. When the user has turned poteto-mode off, leave it off.`,
     );
+  }
+  if (log) {
+    const rows = log.rows ? `Its newest rows were:\n\n${log.rows}` : "It has no rows yet.";
+    lines.push("", `You are still the coordinator, and you still change no code. The decision log is \`${log.file}\`. Read its last rows and check on the workers they name before you start anything new. ${rows}`);
   }
   if (others.length) lines.push("", `Loaded earlier: ${others.join(", ")}. Load one again only when its work is not finished.`);
   return lines.join("\n");

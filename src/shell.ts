@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { basename, resolve } from "node:path";
 
 type Word = { text: string; end: number; /** Holds a variable or a substitution, so its value is unknown. */ dynamic: boolean };
-type Segment = { words: Word[]; /** Command lines that run as part of this one: substitutions. */ inner: string[]; /** Heredoc text, which a shell would run. */ input: string[] };
+export type Segment = { words: Word[]; /** Files that its output goes to. */ writes: string[]; /** Command lines that run as part of this one: substitutions. */ inner: string[]; /** Heredoc text, which a shell would run. */ input: string[] };
 
 export type Merge = {
   kind: "merge";
@@ -39,23 +39,26 @@ function groupEnd(line: string, from: number, close: ")" | "`"): number {
 /** Splits a command line into simple commands. It understands quotes, escapes, comments, redirects, heredocs, and substitutions. */
 export function segments(line: string): Segment[] {
   const found: Segment[] = [];
-  let segment: Segment = { words: [], inner: [], input: [] };
+  let segment: Segment = { words: [], writes: [], inner: [], input: [] };
   let word: { text: string; dynamic: boolean } | undefined;
   /** What the next word is for, when it is not an argument. */
-  let target: "file" | "heredoc" | undefined;
+  let target: "file" | "output" | "copy" | "heredoc" | undefined;
   const heredocs: { end: string; segment: Segment }[] = [];
   const open = () => (word ??= { text: "", dynamic: false });
   const closeWord = (end: number) => {
     if (!word) return;
     if (target === "heredoc") heredocs.push({ end: word.text, segment });
-    else if (!target) segment.words.push({ ...word, end });
+    else if (target === "output" || (target === "copy" && !/^(\d+-?|-)$/.test(word.text))) {
+      if (word.text !== "/dev/null") segment.writes.push(word.text);
+    } else if (!target) segment.words.push({ ...word, end });
     target = undefined;
     word = undefined;
   };
   const closeSegment = (end: number) => {
     closeWord(end);
-    if (segment.words.length || segment.inner.length) found.push(segment);
-    segment = { words: [], inner: [], input: [] };
+    if (segment.words.length || segment.inner.length || segment.writes.length) found.push(segment);
+    segment = { words: [], writes: [], inner: [], input: [] };
+    target = undefined;
   };
   const substitute = (i: number) => {
     const tick = line[i] === "`";
@@ -98,7 +101,7 @@ export function segments(line: string): Segment[] {
       closeWord(i);
       const operator = line.slice(i).match(/^[<>&|]+-?/)![0];
       i += operator.length - 1;
-      target = /^<<-?$/.test(operator) ? "heredoc" : "file";
+      target = /^<<-?$/.test(operator) ? "heredoc" : !operator.includes(">") ? "file" : /^>&-?$/.test(operator) ? "copy" : "output";
     } else if (char === "\n") {
       closeWord(i);
       for (const doc of heredocs.splice(0)) {
@@ -131,7 +134,7 @@ const PROGRAMS = new Set(["gh", "git", "origin", ...SHELLS]);
 const isAssignment = (word: Word) => /^\w+\+?=/.test(word.text);
 
 /** The words from the program on, without what comes before it. */
-function programOf(words: Word[]): Word[] {
+export function programOf(words: Word[]): Word[] {
   let at = 0;
   while (at < words.length && (RESERVED.has(words[at].text) || isAssignment(words[at]))) at++;
   if (at < words.length && WRAPPERS.has(basename(words[at].text))) {

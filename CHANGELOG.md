@@ -6,6 +6,8 @@ Each version lists what it adds, changes, and fixes. **Breaking** marks a change
 
 ### Added
 
+- A coordinator. `/pstack:coordinator <goal>` turns the session into `pstack:coordinator`, which splits the goal, starts a worker in its own worktree for each task, has the result verified, and reports. It cannot edit files, commit, push, or merge. `/pstack:coordinator off` goes back. The role `coordinator` in a preset sets its model.
+- A decision log that agents can only add to, outside the repository, at `~/.local/share/opencode2-pstack/<project>/<session>/decisions.tsv`.
 - A merge gate. In a pstack session, `gh pr merge` goes through only after the new subagent `pstack:verifier` has recorded a pass, with evidence, on the code as it is now. The gate also stops `--auto`, `--admin`, and a push to the default branch. Set `gate.merge` to `"warn"` or `"off"` to change that.
 - Sensitive changes wait for the user. A pull request that touches sign-in, payment, secrets, workflows, or `.opencode/` merges only after `/pstack:approve`. `gate.sensitivePaths` adds paths.
 - Failed or running checks stop a merge, and an agent can run the checks of a commit again only once (`gate.ciReruns`).

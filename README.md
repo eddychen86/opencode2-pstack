@@ -66,6 +66,7 @@ Do not load this plugin next to another copy of pstack.
 ## What you get
 
 - 66 skills, each with a command: all 63 from pstack, plus `deslop`, `control-ui`, and `control-cli` from cursor-team-kit. [See the list](#skills).
+- The agent `pstack:coordinator`, which hands out work and changes nothing. [See how](#coordinator).
 - The subagents `pstack:poteto-agent`, `pstack:verifier`, `pstack:comment-sicko`, `pstack:generalPurpose`, and `pstack:generalPurpose-readonly`.
 - A merge gate: in a pstack session, an agent can merge a pull request only after another agent has verified it. [See how](#merge-gate).
 - `/pstack:loop` and Benny on OpenCode's own automations.
@@ -132,6 +133,7 @@ The plugin lets agents reach its own folder without a permission prompt. Its own
 
 | Command | What it does |
 | --- | --- |
+| `/pstack:coordinator` | Turns this session into a coordinator that hands a goal to workers |
 | `/pstack:swarm` | Splits work over parallel subagents and returns one report |
 | `/pstack:show-me-your-work` | Logs each decision with its evidence, for you to review later |
 | `/pstack:loop` | Repeats a prompt on an interval until its check passes |
@@ -206,7 +208,7 @@ Run `/pstack:setup-pstack`, or write `~/.config/opencode/opencode2-pstack.jsonc`
 | `"fallback"` | Backups for pstack sessions whose model starts no chain, such as your main session |
 | `"inherit-parent"` | The model of the session that starts the subagent |
 
-The roles are `feature, refactoring`, `bug-fix`, `perf-issue`, `hillclimb`, `judgment and prose`, `arena runners`, `arena cross-judge pool`, `swarm workers`, and `interrogate reviewers`. A role you leave out uses pstack's default model when you have it, and the parent's model when you do not.
+The roles are `feature, refactoring`, `bug-fix`, `perf-issue`, `hillclimb`, `judgment and prose`, `arena runners`, `arena cross-judge pool`, `swarm workers`, and `interrogate reviewers`. A role you leave out uses pstack's default model when you have it, and the parent's model when you do not. One more role, `coordinator`, sets the model of [the coordinator](#coordinator). Without it, the coordinator keeps the session's model.
 
 ### Choose a preset for this session
 
@@ -260,6 +262,15 @@ The built-in sensitive paths are those that contain `auth`, `login`, `session`, 
 
 What it cannot do: it knows that the evidence exists and has not changed, not that it is true, so look at it for changes that matter. An agent that hides a merge inside a script can get past it. To close that, require passing checks on GitHub too. It covers GitHub only, and it needs `gh`, signed in.
 
+## Coordinator
+
+For a goal with several tasks, `/pstack:coordinator <goal>` turns the session into an agent that only hands out work. It splits the goal, creates a worktree and starts a worker for each task, has each pull request verified, and reports the state of every task. For one small change, `/pstack:poteto-mode` is faster and cheaper.
+
+- It cannot edit files, commit, push, open a pull request, or merge. Its shell runs only commands that read, `git fetch`, `git worktree add`, and changes to issue labels and state. The plugin stops everything else, so this does not depend on the model. The workers keep their own permissions.
+- You merge the pull requests, or tell another session to. `/pstack:review` lists them.
+- Its decisions go to `~/.local/share/opencode2-pstack/<project>/<session>/decisions.tsv`. Agents can add rows, and not change them. After a compaction or a restart, the coordinator goes on from there.
+- `/pstack:coordinator off` gives the session its agent and model back.
+
 ## How it works
 
 pstack is written for Cursor: its skills tell the model to use Cursor's tools, models, and automations. This plugin does not rewrite those skills. It loads them almost unchanged, and adds an [adapter](./docs/adapter.md) that tells the model what each Cursor name is in OpenCode. What a text cannot do, the plugin does in code.
@@ -279,8 +290,8 @@ flowchart LR
   yours --> plugin
   subgraph opencode["In OpenCode"]
     skills["66 skills<br/>pstack:*"]
-    commands["72 commands<br/>/pstack:how, /pstack:loop, ..."]
-    agents["5 subagents"]
+    commands["73 commands<br/>/pstack:how, /pstack:loop, ..."]
+    agents["1 agent, 5 subagents"]
     hooks["Hooks<br/>adapter, backups, compaction, merge gate"]
   end
   plugin --> skills

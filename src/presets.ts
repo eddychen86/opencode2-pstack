@@ -1,6 +1,6 @@
 // Reads opencode2-pstack.jsonc: named presets, each with a model per role.
 import { type ParseError, parse, printParseErrorCode } from "jsonc-parser";
-import { FALLBACK } from "./models.ts";
+import { COORDINATOR_ROLE, FALLBACK } from "./models.ts";
 
 /** Each role's seats, in the `A -> B` form that the rest of the plugin reads. */
 export type Roles = Map<string, string[]>;
@@ -32,7 +32,7 @@ export function hasOnlySettings(text: string): boolean {
 }
 
 export function parseConfig(text: string, knownRoles: Iterable<string>): Config {
-  const known = new Set([...knownRoles, FALLBACK]);
+  const known = new Set([...knownRoles, COORDINATOR_ROLE, FALLBACK]);
   const problems: string[] = [];
   const errors: ParseError[] = [];
   const root: unknown = parse(text, errors, { allowTrailingComma: true });

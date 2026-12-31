@@ -29,6 +29,9 @@ Subagents always run in the background and report when they go idle. After you l
 | `subagent_type: generalPurpose` | `agent: "pstack:generalPurpose"` |
 | `subagent_type: "poteto-agent"`, `"comment-sicko"` | `agent: "pstack:poteto-agent"`, `agent: "pstack:comment-sicko"` |
 | `readonly: true` | `agent: "pstack:generalPurpose-readonly"`. It keeps `shell`, so the brief also says "do not edit files", and you check `git status` afterward. |
+| A Cursor Project's coordinator | `pstack:coordinator`. Only the user starts it, with `/pstack:coordinator <goal>`. Name it when a goal has several tasks. In poteto-mode without it, you direct the subagents yourself. |
+| A Project worker | `agent: "pstack:poteto-agent"`, in a worktree of its own. See Worktrees. |
+| The root agent's store, or its decision trail there | The run's decision log, which `This session` names. It is outside the repository, so it outlives a worktree. Under a coordinator, add rows with `pstack_log`. Otherwise pass that path to the `log.sh` script of `show-me-your-work`. |
 | A verifier that checks a pull request | `agent: "pstack:verifier"`. See Merging. |
 | `readonly: false` | `agent: "pstack:generalPurpose"` |
 | `environment: "cloud"` | A local worktree. Create it with `git worktree add` or `tools.opencode.worktree_create`, and name it in the brief, as in Worktrees below. |
