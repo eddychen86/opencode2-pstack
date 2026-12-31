@@ -5,9 +5,11 @@ import { fileURLToPath } from "node:url";
 import { Plugin, Skill } from "@opencode/plugin";
 import type { CommandDefinition } from "@opencode/plugin/promise/command";
 import { parse as parseYaml } from "yaml";
+import { SUBMISSION, type Submission } from "./evidence.ts";
 import { findChain, fromRef, isModelFailure, ownDelay, type Route, shouldMove, toRef } from "./fallback.ts";
+import { createGate, WRITE_TOOLS } from "./gate.ts";
 import { type AvailableModel, FALLBACK, findProblems, parseRoles, resolveChain } from "./models.ts";
-import { choosePreset, type Config, parseConfig } from "./presets.ts";
+import { choosePreset, type Config, hasOnlySettings, parseConfig } from "./presets.ts";
 import { loadedSkills, resumeNote } from "./resume.ts";
 import { worktreeOf, worktreeProblem } from "./worktree.ts";
 
@@ -19,6 +21,7 @@ const CONFIG_DIR = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"
 const MODELS_FILE = join(CONFIG_DIR, "opencode2-pstack.jsonc");
 /** The models file of versions before presets. It counts only while there is no `MODELS_FILE`. */
 const OLD_MODELS_FILE = join(CONFIG_DIR, "pstack-models.md");
+const DATA_DIR = process.env.XDG_DATA_HOME ?? join(homedir(), ".local/share");
 
 /** Starts every skill ID, command name, and agent ID. OpenCode keeps one skill per ID, and the user's own skill folders win, so this keeps pstack's `tdd` apart from theirs. */
 const PREFIX = "pstack:";
@@ -26,8 +29,12 @@ const GENERAL = `${PREFIX}generalPurpose`;
 const READONLY = `${PREFIX}generalPurpose-readonly`;
 /** The agents that pstack brings as files. */
 const AGENT_FILES = ["poteto-agent", "comment-sicko"];
-const AGENTS = [GENERAL, READONLY, ...AGENT_FILES.map((name) => PREFIX + name)];
+/** The only agent that can record a verdict on a pull request. */
+const VERIFIER = `${PREFIX}verifier`;
+const VERDICT = "pstack_verdict";
+const AGENTS = [GENERAL, READONLY, VERIFIER, ...AGENT_FILES.map((name) => PREFIX + name)];
 
+type Field = { key: string; type: "string"; title: string; required: true; minLength?: number; default?: string; options?: { value: string; label: string; description: string }[] };
 type Source = { id: string; path: string; description: string; hidden: boolean; body: string };
 
 function parseMarkdown(path: string) {
@@ -58,7 +65,14 @@ export default Plugin.define({
     const adapter = readFileSync(join(PACKAGE, "docs/adapter.md"), "utf8");
     const defaults = parseRoles(readFileSync(join(PSTACK, "skills/setup-pstack/SKILL.md"), "utf8"));
 
-    const readConfig = (): Config | undefined => (existsSync(MODELS_FILE) ? parseConfig(readFileSync(MODELS_FILE, "utf8"), defaults.keys()) : undefined);
+    /** Shows the user a line in the chat, without a model call. */
+    const tell = (sessionID: string, text: string) => ctx.session.synthetic({ sessionID, text, description: text, resume: false });
+    const gate = createGate(ctx, { userFile: MODELS_FILE, data: DATA_DIR, tell });
+
+    const readConfig = (): Config | undefined => {
+      const text = existsSync(MODELS_FILE) ? readFileSync(MODELS_FILE, "utf8") : undefined;
+      return text === undefined || hasOnlySettings(text) ? undefined : parseConfig(text, defaults.keys());
+    };
     const presetKey = (sessionID: string) => `preset:${sessionID}`;
 
     /** The preset that the user chose for this session, or for the session that started it. */
@@ -111,6 +125,7 @@ export default Plugin.define({
         `- \`<package>\` is \`${PACKAGE}\`. \`<pstack>\` is \`${PSTACK}\`. poteto-mode is \`${join(PSTACK, "skills/poteto-mode/SKILL.md")}\`.`,
         `- This session's ID is \`${sessionID}\`.`,
         `- The models file is \`${MODELS_FILE}\`.`,
+        `- The browser tool for checks is \`${await gate.driver(sessionID)}\`.`,
         "",
         await models(sessionID),
       ].join("\n");
@@ -152,6 +167,17 @@ export default Plugin.define({
           { action: "subagent", resource: "*", effect: "deny" },
         );
       });
+      editor.update(VERIFIER, (agent) => {
+        const { head, body } = parseMarkdown(join(PACKAGE, "docs/verifier.md"));
+        agent.description = String(head.description);
+        agent.mode = "subagent";
+        agent.instructions = body;
+        agent.permissions.push(
+          { action: "question", resource: "*", effect: "deny" },
+          { action: "edit", resource: "*", effect: "deny" },
+          { action: "subagent", resource: "*", effect: "deny" },
+        );
+      });
       for (const name of AGENT_FILES) {
         const { head, body } = parseMarkdown(join(PSTACK, "agents", `${name}.md`));
         editor.update(PREFIX + name, (agent) => {
@@ -167,6 +193,24 @@ export default Plugin.define({
           agent.permissions.push({ action: "external_directory", resource: `${PACKAGE}/*`, effect: "allow" });
         });
       }
+    });
+
+    await ctx.tool.transform((editor) => {
+      editor.add({
+        name: VERDICT,
+        description: "Record your verdict on a pull request, with the evidence for it. Call it once, when you are done.",
+        input: SUBMISSION,
+        options: { codemode: false },
+        execute: async (input, { agent, sessionID }) => {
+          if (agent !== VERIFIER) throw new Error(`Only \`${VERIFIER}\` can record a verdict.`);
+          return { content: await gate.submit(input as Submission, sessionID) };
+        },
+      });
+    });
+    // Other agents do not see the tool, so their requests stay as they were. The verifier loses the tools that write, because a user's
+    // `"*": allow` rule comes after its own rules and would give them back.
+    await ctx.session.hook("context", ({ agent, tools }) => {
+      for (const name of agent === VERIFIER ? WRITE_TOOLS : [VERDICT]) delete tools[name];
     });
 
     const commands: CommandDefinition[] = skills.map((skill) => ({
@@ -191,9 +235,6 @@ export default Plugin.define({
       },
     });
 
-    /** Shows the user a line in the chat, without a model call. */
-    const tell = (sessionID: string, text: string) => ctx.session.synthetic({ sessionID, text, description: text, resume: false });
-
     async function usePreset(sessionID: string, name: string) {
       await ctx.storage.set(presetKey(sessionID), name);
       if (await active(sessionID)) await activate(sessionID);
@@ -202,21 +243,16 @@ export default Plugin.define({
 
     const openForms = new Map<string, string>();
 
-    /** Asks with OpenCode's own form. Resolves once the form is open, and `answer` once the user has chosen or cancelled. */
-    async function askPreset(sessionID: string, names: string[], current?: string, standard?: string) {
-      const options = names.map((name) => ({ value: name, label: name, description: [name === current && "this session", name === standard && "default"].filter(Boolean).join(", ") }));
+    /** Asks one question with OpenCode's own form, which only the user can answer. Resolves once the form is open, and `answer` once the user has answered or cancelled. */
+    async function ask(sessionID: string, title: string, field: Field) {
       const earlier = openForms.get(sessionID);
       if (earlier) await ctx.session.form.cancel({ sessionID, formID: earlier }).catch(() => {});
-      const form = await ctx.session.form.create({
-        sessionID,
-        title: "pstack preset for this session",
-        fields: [{ key: "preset", type: "string", title: "Preset", required: true, options, ...(current ? { default: current } : {}) }],
-      });
+      const form = await ctx.session.form.create({ sessionID, title, fields: [field] });
       openForms.set(sessionID, form.id);
       const read = async (): Promise<string | undefined> => {
         for (;;) {
           const { state } = await ctx.session.form.get({ sessionID, formID: form.id });
-          if (state.status === "answered") return String(state.answer.preset);
+          if (state.status === "answered") return String(state.answer[field.key]);
           if (state.status === "cancelled") return;
           await new Promise((resolve) => setTimeout(resolve, 200));
         }
@@ -227,13 +263,18 @@ export default Plugin.define({
       return { answer };
     }
 
+    function askPreset(sessionID: string, names: string[], current?: string, standard?: string) {
+      const options = names.map((name) => ({ value: name, label: name, description: [name === current && "this session", name === standard && "default"].filter(Boolean).join(", ") }));
+      return ask(sessionID, "pstack preset for this session", { key: "preset", type: "string", title: "Preset", required: true, options, ...(current ? { default: current } : {}) });
+    }
+
     commands.push({
       name: `${PREFIX}preset`,
       description: "Choose which preset of models pstack uses in this session, such as /pstack:preset or /pstack:preset cheap",
       execute: async ({ sessionID, prompt }) => {
         const config = readConfig();
         if (!config?.preset) {
-          const why = config ? config.problems.join(" ") : `There is no ${MODELS_FILE}. Run /${PREFIX}setup-pstack to write it.`;
+          const why = config ? config.problems.join(" ") : `Run /${PREFIX}setup-pstack to write them to ${MODELS_FILE}.`;
           await tell(sessionID, `pstack has no presets. ${why}`);
           return;
         }
@@ -250,6 +291,39 @@ export default Plugin.define({
         void answer
           .then((name) => (name ? usePreset(sessionID, name) : undefined))
           .catch((error) => console.error("pstack preset:", error));
+      },
+    });
+
+    commands.push({
+      name: `${PREFIX}evidence`,
+      description: "Show a pull request's state, its verdict, and where the evidence is, such as /pstack:evidence 12",
+      execute: async ({ sessionID, prompt }) => {
+        await tell(sessionID, await gate.describe(sessionID, prompt.text.trim()).catch((error) => `pstack cannot show this pull request: ${error.message}.`));
+      },
+    });
+
+    commands.push({
+      name: `${PREFIX}skip-gate`,
+      description: "Let one pull request merge without a verdict, such as /pstack:skip-gate 12 only the README changes",
+      execute: async ({ sessionID, prompt }) => {
+        const [, what, reason] = prompt.text.trim().match(/^(push|#?\d+)(?:\s+([\s\S]+))?$/) ?? [];
+        if (!what) {
+          await tell(sessionID, `Name the pull request, such as \`/${PREFIX}skip-gate 12 <reason>\`, or \`/${PREFIX}skip-gate push <reason>\` for one push to the default branch.`);
+          return;
+        }
+        const skip = async (why: string) => tell(sessionID, await gate.skip(sessionID, what, why).catch((error) => `pstack did not change anything: ${error.message}.`));
+        if (reason) {
+          await skip(reason);
+          return;
+        }
+        const { answer } = await ask(sessionID, what === "push" ? "Let one push to the default branch through?" : `Let PR ${what.replace("#", "")} merge without a verdict?`, {
+          key: "reason",
+          type: "string",
+          title: "Reason",
+          required: true,
+          minLength: 1,
+        });
+        void answer.then((why) => (why ? skip(why) : undefined)).catch((error) => console.error("pstack skip-gate:", error));
       },
     });
 
@@ -276,6 +350,7 @@ export default Plugin.define({
       }
       if (prompt.skills?.some((skill) => byId.has(skill.id))) return activate(sessionID);
       const session = await ctx.session.get({ sessionID });
+      if (session.agent === VERIFIER) void gate.noteVerifier(sessionID, prompt.text).catch(() => {});
       if (session.agent && AGENTS.includes(session.agent)) return activate(sessionID);
       if (session.parentID && !(await active(sessionID)) && (await active(session.parentID))) return activate(sessionID);
     });
@@ -341,6 +416,8 @@ export default Plugin.define({
         if (own !== id) event.input = { ...(event.input as object), id: own };
         if (byId.has(own) && !(await active(sessionID))) await activate(sessionID);
       }
+      const isVerifier = event.agent === VERIFIER;
+      if (isVerifier || (await active(sessionID))) event.input = await gate.check({ sessionID, agent: event.agent, tool, input: event.input, isVerifier });
       const isOwnFile = tool === "read" && typeof path === "string" && path.endsWith(".md") && path.startsWith(`${PACKAGE}/`);
       if (isOwnFile && !(await active(sessionID))) await activate(sessionID);
     });

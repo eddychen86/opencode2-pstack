@@ -66,14 +66,15 @@ Do not load this plugin next to another copy of pstack.
 ## What you get
 
 - 66 skills, each with a command: all 63 from pstack, plus `deslop`, `control-ui`, and `control-cli` from cursor-team-kit. [See the list](#skills).
-- The subagents `pstack:poteto-agent`, `pstack:comment-sicko`, `pstack:generalPurpose`, and `pstack:generalPurpose-readonly`.
+- The subagents `pstack:poteto-agent`, `pstack:verifier`, `pstack:comment-sicko`, `pstack:generalPurpose`, and `pstack:generalPurpose-readonly`.
+- A merge gate: in a pstack session, an agent can merge a pull request only after another agent has verified it. [See how](#merge-gate).
 - `/pstack:loop` and Benny on OpenCode's own automations.
 - [An adapter](./docs/adapter.md) that maps Cursor's names to OpenCode's. It joins the instructions only in sessions that use pstack.
 - A note after each compaction that names the skills to load again, so a long run stays in poteto-mode.
 
 Cursor-only features are rebuilt from OpenCode's own parts where that works, and skipped with a one-line note where it does not. [See how it works](#how-it-works).
 
-The plugin lets agents reach its own folder without a permission prompt. Its own subagents cannot ask you questions, and the read-only one cannot edit files or start subagents. It changes no other permission.
+The plugin lets agents reach its own folder without a permission prompt. Its own subagents cannot ask you questions, and the read-only one and the verifier cannot edit files or start subagents. It changes no other permission.
 
 ## Skills
 
@@ -116,6 +117,8 @@ The plugin lets agents reach its own folder without a permission prompt. Its own
 | `/pstack:interrogate` | Has several models try to break a change or a design |
 | `/pstack:blast-radius` | Finds what a change could break elsewhere, by running real code |
 | `/pstack:tdd` | Writes the failing test first |
+| `/pstack:evidence` | Shows a pull request's state, its verdict, and where the evidence is |
+| `/pstack:skip-gate` | Lets one pull request merge without a verdict |
 | `/pstack:benchmark-checklist` | Checks a performance measurement before you trust it |
 | `/pstack:create-verification-skill` | Writes a project skill that drives your app as a user does |
 | `/pstack:maintain-verification-skill` | Keeps that skill in line with the app |
@@ -223,6 +226,29 @@ How a move works:
 - A cancelled run and a content filter refusal never move. Neither does a TLS certificate error, which OpenCode does not hand to plugins.
 - When another plugin has already switched the model, such as oh-my-opencode-slim, this one leaves it alone.
 
+## Merge gate
+
+In a session that uses pstack, an agent cannot merge its own unchecked work. The plugin stops `gh pr merge` until `pstack:verifier`, an agent that did not write the code, has run the change and recorded a pass with evidence.
+
+- The verdict belongs to the code as it was. New code needs a new verdict. A rebase that changes nothing keeps it, once the checks on GitHub pass again.
+- A pass needs a file as evidence: a screenshot or a recording for a user interface, a terminal log for a command line, and test output for the rest. A linter alone does not count.
+- The evidence stays in `~/.local/share/opencode2-pstack/`, and is not uploaded. `/pstack:evidence 12` shows the state of PR 12 and where its evidence is, without a model call.
+- `/pstack:skip-gate 12 <reason>` lets PR 12 through as it is now. Only you can run it. `/pstack:skip-gate push <reason>` does the same for one push to the default branch.
+- Merges that you make yourself, on GitHub or in a terminal, and sessions without pstack are not affected.
+
+Change it for all projects in `~/.config/opencode/opencode2-pstack.jsonc`, or for one project in `.opencode/opencode2-pstack.jsonc`. The project's values win. They are read from the target branch, so a pull request cannot turn the gate off for itself.
+
+```jsonc
+{
+  "gate": {
+    "merge": "block", // "warn" only tells you, "off" checks nothing
+    "uiDriver": "playwright" // or "browse", for the OpenCode Browse extension
+  }
+}
+```
+
+What it cannot do: it knows that the evidence exists and has not changed, not that it is true, so look at it for changes that matter. An agent that hides a merge inside a script can get past it. To close that, require passing checks on GitHub too. It covers GitHub only, and it needs `gh`, signed in.
+
 ## How it works
 
 pstack is written for Cursor: its skills tell the model to use Cursor's tools, models, and automations. This plugin does not rewrite those skills. It loads them almost unchanged, and adds an [adapter](./docs/adapter.md) that tells the model what each Cursor name is in OpenCode. What a text cannot do, the plugin does in code.
@@ -242,9 +268,9 @@ flowchart LR
   yours --> plugin
   subgraph opencode["In OpenCode"]
     skills["66 skills<br/>pstack:*"]
-    commands["68 commands<br/>/pstack:how, /pstack:loop, ..."]
-    agents["4 subagents"]
-    hooks["Hooks<br/>adapter, backups, compaction"]
+    commands["70 commands<br/>/pstack:how, /pstack:loop, ..."]
+    agents["5 subagents"]
+    hooks["Hooks<br/>adapter, backups, compaction, merge gate"]
   end
   plugin --> skills
   plugin --> commands

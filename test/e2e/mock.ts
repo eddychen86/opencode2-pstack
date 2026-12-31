@@ -1,7 +1,7 @@
 // Two fake OpenAI-compatible providers on one loopback port: /alpha/v1 and /beta/v1. The model ID says how a model behaves.
 import { join } from "node:path";
 
-export type Call = { tag: string; ref: string; effort?: string; status: number; at: number; messages: string };
+export type Call = { tag: string; ref: string; effort?: string; status: number; at: number; messages: string; tools: string[] };
 
 /** OpenCode rejects a compaction summary that does not follow its template. */
 const SUMMARY = `## Objective
@@ -51,12 +51,12 @@ export function startMock(sideEffects: string) {
     idleTimeout: 0,
     async fetch(request) {
       const provider = new URL(request.url).pathname.split("/")[1];
-      const body = (await request.json()) as { model: string; reasoning_effort?: string; messages: { role: string; content: unknown }[] };
+      const body = (await request.json()) as { model: string; reasoning_effort?: string; messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[] };
       const { model, messages } = body;
       const text = JSON.stringify(messages.filter((message) => message.role === "user"));
       const tag = text.match(/\[\[([\w-]+)\]\]/)?.[1] ?? "untagged";
       const ranTool = messages.some((message) => message.role === "tool");
-      const call: Call = { tag, ref: `${provider}/${model}`, effort: body.reasoning_effort, status: 200, at: Date.now(), messages: JSON.stringify(messages) };
+      const call: Call = { tag, ref: `${provider}/${model}`, effort: body.reasoning_effort, status: 200, at: Date.now(), messages: JSON.stringify(messages), tools: (body.tools ?? []).map((tool) => tool.function.name) };
       calls.push(call);
 
       if (JSON.stringify(messages.at(-1)).includes("<template>")) return say(model, SUMMARY);
@@ -66,6 +66,14 @@ export function startMock(sideEffects: string) {
         if (!spawn || ranTool) return say(model, "PARENT_DONE");
         const [agent, child, worktree] = spawn.split(" ");
         return callTool(model, "subagent", { agent, description: tag, prompt: `[[${tag}]] do the work${worktree ? `\nWorktree: ${worktree}` : ""}`, ...(child ? { model: child } : {}) });
+      }
+      if (model === "caller") {
+        // Makes the tool call that the newest message spells out.
+        const last = messages.at(-1)!;
+        const call = last.role === "user" && JSON.stringify(last.content).match(/CALL ([\w+/=]+) END/)?.[1];
+        if (!call) return say(model, "CALLED");
+        const { name, args } = JSON.parse(atob(call));
+        return callTool(model, name, args);
       }
       if (model === "script") {
         // Runs the code in the newest message, or loads the skill that it names.

@@ -2,6 +2,14 @@
 
 Each version lists what it adds, changes, and fixes. **Breaking** marks a change that can need an edit on your side.
 
+## Unreleased
+
+### Added
+
+- A merge gate. In a pstack session, `gh pr merge` goes through only after the new subagent `pstack:verifier` has recorded a pass, with evidence, on the code as it is now. The gate also stops `--auto`, `--admin`, and a push to the default branch. Set `gate.merge` to `"warn"` or `"off"` to change that.
+- `/pstack:evidence` shows a pull request's state and verdict, and `/pstack:skip-gate` lets one through.
+- `.opencode/opencode2-pstack.jsonc` holds the `gate` settings of one project.
+
 ## 0.3.0 - 2026-12-30
 
 ### Added

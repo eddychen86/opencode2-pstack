@@ -1,0 +1,88 @@
+// Asks Git and the GitHub CLI about pull requests.
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+
+export type PullRequest = {
+  number: number;
+  url: string;
+  title: string;
+  state: "OPEN" | "CLOSED" | "MERGED";
+  headRefOid: string;
+  baseRefName: string;
+  statusCheckRollup: { status?: string; conclusion?: string; state?: string }[];
+};
+/** A pull request with what its merge would bring in. */
+export type Change = PullRequest & { /** `host/owner/repo`, without github.com. */ repo: string; base: string; /** Identifies the content of the change, apart from where it sits. */ patch: string };
+
+export function run(program: string, args: string[], cwd: string, input?: string): Promise<string> {
+  return new Promise((done, fail) => {
+    const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", GH_PROMPT_DISABLED: "1", GH_FORCE_TTY: "", NO_COLOR: "1" };
+    const child = execFile(program, args, { cwd, env, timeout: 60_000, maxBuffer: 2 ** 29 }, (error, stdout, stderr) => {
+      if (!error) return done(stdout);
+      const why = stderr.trim().split("\n").at(-1) || error.message;
+      fail(new Error((error as NodeJS.ErrnoException).code === "ENOENT" ? `\`${program}\` is not installed, or \`${cwd}\` is gone` : `\`${program} ${args[0]} ${args[1] ?? ""}\` failed: ${why}`.replace(" `", "`")));
+    });
+    child.stdin?.end(input);
+  });
+}
+
+const FIELDS = "number,url,title,state,headRefOid,baseRefName,statusCheckRollup";
+
+export async function findPullRequest(cwd: string, selector?: string, repo?: string): Promise<PullRequest> {
+  const args = ["pr", "view", ...(selector ? [selector] : []), ...(repo ? ["--repo", repo] : []), "--json", FIELDS];
+  return JSON.parse(await run("gh", args, cwd)) as PullRequest;
+}
+
+export function repoOf(url: string): string {
+  const [, host, repo] = url.match(/^https?:\/\/([^/]+)\/(.+)\/pull\/\d+/) ?? [];
+  if (!repo) throw new Error(`\`${url}\` is not the address of a pull request`);
+  return host === "github.com" ? repo : `${host}/${repo}`;
+}
+
+/** Hashes a diff without its line numbers and blob IDs, so that a rebase that changes nothing gives the same value. Unlike `git patch-id`, it counts whitespace. */
+export function patchOf(diff: string): string {
+  const content = diff.replace(/^@@ [^@]* @@.*$/gm, "@@").replace(/^index [0-9a-f]+\.\.[0-9a-f]+/gm, "index");
+  return createHash("sha256").update(content).digest("hex");
+}
+
+/** The remote that holds this repository, or its address. */
+async function remoteOf(cwd: string, { url }: PullRequest): Promise<string> {
+  const repo = repoOf(url).split("/").slice(-2).join("/").toLowerCase();
+  const remotes = (await run("git", ["remote", "-v"], cwd)).split("\n").map((line) => line.split(/\s+/));
+  const found = remotes.find(([, address = ""]) => address.toLowerCase().replace(/\/$/, "").replace(/\.git$/, "").replace(":", "/").endsWith(`/${repo}`));
+  return found?.[0] ?? url.replace(/\/pull\/\d+.*$/, ".git");
+}
+
+export async function readChange(cwd: string, pr: PullRequest): Promise<Change> {
+  const remote = await remoteOf(cwd, pr);
+  const base = (await run("git", ["ls-remote", remote, `refs/heads/${pr.baseRefName}`], cwd)).split(/\s/)[0];
+  if (!base) throw new Error(`the target branch \`${pr.baseRefName}\` is not on \`${remote}\``);
+  await run("git", ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", remote, `refs/pull/${pr.number}/head`, `refs/heads/${pr.baseRefName}`], cwd);
+  const from = (await run("git", ["merge-base", base, pr.headRefOid], cwd)).trim();
+  const diff = await run("git", ["diff-tree", "-r", "-p", "--binary", "--no-renames", from, pr.headRefOid], cwd);
+  return { ...pr, repo: repoOf(pr.url), base, patch: patchOf(diff) };
+}
+
+/** A file of a commit, or undefined when the commit does not have it. */
+export const readFileAt = (cwd: string, commit: string, path: string) =>
+  run("git", ["cat-file", "-e", `${commit}^{commit}`], cwd).then(() => run("git", ["show", `${commit}:${path}`], cwd).catch(() => undefined));
+
+/** Why the checks of this head do not count as passed, or undefined when they do. A repository without checks passes. */
+export function checksProblem({ statusCheckRollup }: Pick<PullRequest, "statusCheckRollup">): string | undefined {
+  const results = (statusCheckRollup ?? []).map(({ status, conclusion, state }) => (state ?? (status && status !== "COMPLETED" ? status : conclusion) ?? "").toUpperCase());
+  const isPassed = (result: string) => ["SUCCESS", "NEUTRAL", "SKIPPED"].includes(result);
+  const failed = results.filter((result) => ["FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"].includes(result));
+  if (failed.length) return `${failed.length} of its checks failed`;
+  return results.every(isPassed) ? undefined : "its checks are still running";
+}
+
+/** The branch that a push to `remote` must not change without a check, or undefined when the gate does not cover this push. */
+export async function defaultBranch(cwd: string, remote = "origin"): Promise<string | undefined> {
+  const git = (...args: string[]) => run("git", args, cwd).then((text) => text.trim(), () => "");
+  const address = await git("remote", "get-url", remote);
+  if (!/github/i.test(address || remote)) return;
+  const head = (await git("symbolic-ref", "--short", `refs/remotes/${remote}/HEAD`)).slice(remote.length + 1);
+  if (head) return head;
+  for (const name of ["main", "master"]) if (await git("rev-parse", "--verify", "--quiet", `refs/remotes/${remote}/${name}`)) return name;
+}
+export const currentBranch = (cwd: string) => run("git", ["branch", "--show-current"], cwd).then((text) => text.trim(), () => "");
