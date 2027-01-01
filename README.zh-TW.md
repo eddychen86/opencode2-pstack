@@ -14,6 +14,9 @@
 opencode plugin add github:eddychen86/opencode2-pstack
 ```
 
+> [!IMPORTANT]
+> **建議不要和 [oh-my-opencode-slim](https://github.com/alvinunreal/oh-my-opencode-slim)（OMO Slim）同時使用。** 兩者都會把工作分派給自己的子代理、替子代理選擇模型，也都會在側邊欄加上面板，指令和設定可能互相干擾。同時啟用的情況尚未測試過，請先停用其中一個，再使用另一個。
+
 ### 更新
 
 安裝後會停在當下的版本。要更新時，請在同一個資料夾依序執行：
