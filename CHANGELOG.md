@@ -2,11 +2,18 @@
 
 Each version lists what it adds, changes, and fixes. **Breaking** marks a change that can need an edit on your side.
 
-## Unreleased
+## 0.5.0-beta - 2027-01-01
+
+**This is a beta.** Two parts have not been tried against the real services yet:
+
+- Noodle mode still has to be tested, and it may not work for you. Issues from Linear and Jira were only tested against simulated servers.
+- The merge gate, the rerun of failed checks, and the weekly report were only tested with a stand-in for `gh`, not on a real GitHub repository.
+
+**When you update:** the verifier now records changes to user interfaces by default, which takes it longer. A missing recording does not stop a merge when the verifier gives a reason. Set `gate.uiRecording` to `false` to turn this off. Your models file works as before.
 
 ### Added
 
-- Recordings of user interfaces. The verifier records a change to a user interface with Playwright. When it cannot, a screenshot or a log is enough, and `/pstack:evidence` and `/pstack:review` show why there is no recording. The changed files decide what counts as a user interface, not the verifier. `gate.uiRecording: false` turns this off. Noodle mode still needs a recording.
+- Recordings of user interfaces. The verifier records a change to a user interface with Playwright. When it cannot, a screenshot or a log is enough, and `/pstack:evidence` and `/pstack:review` show why there is no recording. A change to a page, a style, or a component always counts as one; for other files, the verifier decides. `gate.uiRecording: false` turns this off. Noodle mode still needs a recording.
 - Random UI testing with [Bombadil](https://github.com/antithesishq/bombadil), off by default. With `gate.bombadil: true`, the verifier also runs it for two minutes and reports what it found. A finding never stops a merge. [How both work](https://github.com/eddychen86/opencode2-pstack/blob/main/docs/en/merge-gate.md#user-interfaces).
 - Lint violations must not increase, off by default. With `gate.noNewLintViolations: true`, a change that adds violations, or turns a rule off without a reason, does not pass. One that weakens the rules needs `/pstack:approve`. [How it works](https://github.com/eddychen86/opencode2-pstack/blob/main/docs/en/merge-gate.md#lint-violations-must-not-increase).
 - A weekly report about pull requests, off by default. With `report.weekly: true`, the plugin writes a file with how many were merged, verified, and reverted, and how long they waited for you. No model call is needed, and no agent is shown the numbers. [What is in it](https://github.com/eddychen86/opencode2-pstack/blob/main/docs/en/weekly-report.md).
