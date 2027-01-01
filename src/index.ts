@@ -707,7 +707,7 @@ export default Plugin.define({
         if (isCoordinator && !worktree && !resumed && ![READONLY, "explore"].includes(chosen ?? "")) {
           throw new Error("pstack did not start the subagent: a worker of the coordinator needs a worktree of its own. Create it with `git worktree add`, put `Worktree: <absolute path>` on a line of its own in the brief, then call again.");
         }
-        if (problem) throw new Error(`pstack did not start the subagent: ${problem}. Create the worktree or correct the \`Worktree:\` line, then call again.`);
+        if (problem) throw new Error(`pstack did not start the subagent: ${problem}. Create the worktree or correct the \`Worktree:\` line, which holds only the path, then call again.`);
       }
       if (tool === "skill" && typeof id === "string") {
         // pstack's own text says "the **how** skill". Load pstack's, unless the user has another skill with that ID.

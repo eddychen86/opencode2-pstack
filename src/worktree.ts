@@ -10,7 +10,8 @@ export function worktreeOf(brief: string): string | undefined {
 /** Why a subagent cannot start in this folder, or undefined when it can. */
 export function worktreeProblem(path: string): string | undefined {
   if (!isAbsolute(path)) return `\`${path}\` is not an absolute path`;
-  if (!statSync(path, { throwIfNoEntry: false })?.isDirectory()) return `\`${path}\` is not a folder`;
+  // `statSync` throws on a line that is too long to be a path. `existsSync` does not.
+  if (!existsSync(path) || !statSync(path).isDirectory()) return `\`${path}\` is not a folder`;
   const git = statSync(join(path, ".git"), { throwIfNoEntry: false });
   if (!git) return `\`${path}\` is not the root of a Git worktree`;
   if (git.isDirectory()) return `\`${path}\` is a main checkout, not a worktree of its own`;
