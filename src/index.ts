@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Plugin, Skill } from "@opencode/plugin";
 import type { CommandDefinition } from "@opencode/plugin/promise/command";
@@ -11,10 +11,13 @@ import { createGate, WRITE_TOOLS } from "./gate.ts";
 import { isRemoteWrite, shellProblem } from "./coordinator.ts";
 import { addRow, lastRows, logFile, ROW, type Row } from "./log.ts";
 import { REPORT, type Report } from "./mistakes.ts";
+import { createNoodle, isNoodle } from "./noodle.ts";
 import { createPrevention } from "./prevention.ts";
 import { type AvailableModel, COORDINATOR_ROLE, FALLBACK, findProblems, parseRoles, resolveChain } from "./models.ts";
 import { choosePreset, type Config, hasOnlySettings, parseConfig } from "./presets.ts";
 import { loadedSkills, resumeNote } from "./resume.ts";
+import { createStart } from "./start.ts";
+import { parseCommand, TODO_FILE } from "./tasks.ts";
 import { worktreeOf, worktreeProblem } from "./worktree.ts";
 
 const PACKAGE = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -77,7 +80,7 @@ export default Plugin.define({
 
     /** Shows the user a line in the chat, without a model call. */
     const tell = (sessionID: string, text: string) => ctx.session.synthetic({ sessionID, text, description: text, resume: false });
-    const gate = createGate(ctx, { userFile: MODELS_FILE, data: DATA_DIR, tell, passed: (...pass) => prevention.passed(...pass) });
+    const gate = createGate(ctx, { userFile: MODELS_FILE, data: DATA_DIR, tell, passed: (...pass) => prevention.passed(...pass), isNoodle: (repository) => isNoodle(ctx, repository) });
 
     const readConfig = (): Config | undefined => {
       const text = existsSync(MODELS_FILE) ? readFileSync(MODELS_FILE, "utf8") : undefined;
@@ -135,22 +138,25 @@ export default Plugin.define({
       return logFile(DATA_DIR, root.location.directory, root.id);
     };
 
+    const start = createStart(ctx, async (sessionID, role) => {
+      const { available, chosen } = await readModels(sessionID);
+      const [model] = resolveChain((chosen.get(role) ?? defaults.get(role) ?? ["auto"])[0], available);
+      if (model.includes("/")) return model;
+      const { model: own } = await ctx.session.get({ sessionID });
+      return own && toRef(own);
+    });
+    const workerRules = join(PSTACK, "skills/poteto-mode/worker.md");
+
     const prevention = createPrevention(ctx, {
       data: DATA_DIR,
       scout: SCOUT,
       worker: `${PREFIX}poteto-agent`,
-      workerRules: join(PSTACK, "skills/poteto-mode/worker.md"),
+      workerRules,
       correct: join(PSTACK, "skills/correct/SKILL.md"),
       settings: gate.settings,
       rootOf,
+      start,
       tell,
-      async modelOf(sessionID, role) {
-        const { available, chosen } = await readModels(sessionID);
-        const [model] = resolveChain((chosen.get(role) ?? defaults.get(role) ?? ["auto"])[0], available);
-        if (model.includes("/")) return model;
-        const { model: own } = await ctx.session.get({ sessionID });
-        return own && toRef(own);
-      },
     });
 
     async function activate(sessionID: string) {
@@ -447,6 +453,8 @@ export default Plugin.define({
       description: "List the pull requests that wait for you, and what happened since you last looked",
       execute: async ({ sessionID }) => {
         prevention.advance(sessionID);
+        const tasks = await noodle.report(sessionID);
+        if (tasks) await tell(sessionID, tasks);
         await tell(sessionID, await gate.review(sessionID).catch((error) => `pstack cannot list the pull requests: ${error.message}.`));
       },
     });
@@ -500,8 +508,47 @@ export default Plugin.define({
       },
     });
 
+    const noodle = createNoodle(ctx, {
+      data: DATA_DIR,
+      worker: `${PREFIX}poteto-agent`,
+      verifier: VERIFIER,
+      workerRules,
+      gate,
+      start,
+      tell,
+      log: async (sessionID, { task, ...row }) => addRow(await logOf(sessionID), { phase: task, ...row }),
+      async coordinate(sessionID) {
+        if ((await ctx.session.get({ sessionID })).agent === COORDINATOR) return false;
+        await startCoordinator(sessionID);
+        return true;
+      },
+      release: stopCoordinator,
+      choose: (sessionID, title, options) => ask(sessionID, title, { key: "choice", type: "string", title: "Source", required: true, options }),
+    });
+    /** The command returns while a form is open. */
+    const runNoodle = (sessionID: string, text: string, onlyStart = false) => {
+      const command = parseCommand(text);
+      void noodle
+        .command(sessionID, onlyStart && !["start", "wrong"].includes(command.action) ? { action: "start", extra: text } : command)
+        .catch((error) => tell(sessionID, `Noodle mode: ${error instanceof Error ? error.message : error}`));
+    };
+    const all = commands.map((command): CommandDefinition => ({
+      ...command,
+      execute: async (input) => {
+        const [, flag, rest] = input.prompt.text.match(/^\s*(--noodle)(?=\s|$)([\s\S]*)$/) ?? [];
+        if (!flag) await command.execute(input);
+        else if (command.name === `${PREFIX}poteto-mode`) runNoodle(input.sessionID, rest, true);
+        else await tell(input.sessionID, `\`--noodle\` works only with \`/${PREFIX}poteto-mode\`, so nothing started. \`/${PREFIX}noodle-mode\` starts noodle mode too.`);
+      },
+    }));
+    all.push({
+      name: `${PREFIX}noodle-mode`,
+      description: `Take ready tasks from ${TODO_FILE} or GitHub one after the other, up to a verified pull request, such as /pstack:noodle-mode, --github, --for 3h, status, pause, resume, or stop`,
+      execute: async ({ sessionID, prompt }) => runNoodle(sessionID, prompt.text),
+    });
+
     await ctx.command.transform((editor) => {
-      for (const command of commands) editor.add(command);
+      for (const command of all) editor.add(command);
     });
 
     /** Starts a subagent in the worktree that its brief names. An error here reaches the parent, and the subagent does not run. */
@@ -599,7 +646,10 @@ export default Plugin.define({
         if (byId.has(own) && !(await active(sessionID))) await activate(sessionID);
       }
       const isVerifier = event.agent === VERIFIER;
-      if (isVerifier || (await active(sessionID))) event.input = await gate.check({ id: event.id, sessionID, agent: event.agent, tool, input: event.input, isVerifier });
+      const hasNoodle = await noodle.covers(sessionID);
+      const touchesTodos = (typeof path === "string" && basename(path) === TODO_FILE) || (tool === "patch" && /^\*\*\* .*\btodos\.md\s*$/m.test(Object.values((event.input ?? {}) as object).join("\n")));
+      if (hasNoodle && WRITE_TOOLS.includes(tool) && touchesTodos) throw new Error(`pstack stopped this call: \`${TODO_FILE}\` is the user's list while noodle mode runs, so no agent changes it.`);
+      if (isVerifier || hasNoodle || (await active(sessionID))) event.input = await gate.check({ id: event.id, sessionID, agent: event.agent, tool, input: event.input, isVerifier });
       const isOwnFile = tool === "read" && typeof path === "string" && path.endsWith(".md") && path.startsWith(`${PACKAGE}/`);
       if (isOwnFile && !(await active(sessionID))) await activate(sessionID);
     });
@@ -621,6 +671,11 @@ export default Plugin.define({
       if (loaded.length || isCoordinator) await ctx.session.instructions.entry.put({ sessionID, key: RESUME, value: resumeNote(loaded, isCoordinator ? { file, rows: lastRows(file, 15) } : undefined) });
     });
 
-    return prevention.watch(ctx.location.directory);
+    const stopNoodle = await noodle.resume();
+    const stopWatch = prevention.watch(ctx.location.directory);
+    return () => {
+      stopNoodle();
+      stopWatch();
+    };
   },
 });

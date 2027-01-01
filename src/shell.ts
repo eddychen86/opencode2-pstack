@@ -21,7 +21,7 @@ export type Push = { kind: "push"; dir?: string; remote?: string; targets: strin
 export type Create = { kind: "create"; dir?: string; repo?: string; /** Missing when the command line does not hold it. */ title?: string; bodyFile?: string };
 /** Runs checks on GitHub again. */
 export type Rerun = { kind: "rerun"; dir?: string; repo?: string; run?: string; job?: string };
-export type Action = Merge | Push | Create | Rerun | { kind: "commit"; dir?: string } | { kind: "unchecked"; what: string };
+export type Action = Merge | Push | Create | Rerun | { kind: "commit"; dir?: string } | /** Merges into the branch that is checked out. */ { kind: "local-merge"; dir?: string } | { kind: "unchecked"; what: string };
 
 /** The end of a `$(`, `(`, or backtick group that starts just before `from`. */
 function groupEnd(line: string, from: number, close: ")" | "`"): number {
@@ -229,6 +229,7 @@ function gitOf(words: Word[], dir?: string): Action[] {
   }
   const verb = words[at]?.text;
   if (verb === "commit") return [{ kind: "commit", dir }];
+  if (verb === "merge") return [{ kind: "local-merge", dir }];
   if (verb !== "push") return [];
   const { flags, rest } = parseArgs(words.slice(at + 1), ["-o", "--push-option", "--receive-pack", "--exec", "--repo"]);
   if (flags.has("--dry-run") || flags.has("-n")) return [];

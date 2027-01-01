@@ -68,6 +68,7 @@ npm install --omit=dev
 - 66 個 skills，每個都有對應指令：pstack 全部 63 個，加上 cursor-team-kit 的 `deslop`、`control-ui`、`control-cli`。[查看清單](#skills)。
 - 主管代理 `pstack:coordinator`：只派工，不改任何東西。[說明](#主管代理)。
 - 修好 bug 後，自動找出其他地方的相同錯誤，並開 PR 讓它不能再發生。[說明](#自動防再犯)。
+- noodle 模式（預設關閉）：自動逐項處理你列好的工作，做到 PR 通過驗證為止。[說明](#noodle-模式)。
 - 子代理：`pstack:poteto-agent`、`pstack:verifier`、`pstack:mistake-scout`、`pstack:comment-sicko`、`pstack:generalPurpose`、`pstack:generalPurpose-readonly`。
 - 合併關卡：在使用 pstack 的 session 中，PR 要先經過另一個代理驗證，代理才能合併。[詳細說明](#合併關卡)。
 - `/pstack:loop` 和 Benny 改用 OpenCode 內建的自動化。
@@ -135,6 +136,7 @@ Agent 存取 plugin 自己的資料夾時，不會跳出權限詢問。它的子
 | 指令 | 用途 |
 | --- | --- |
 | `/pstack:coordinator` | 把這個 session 變成主管，將目標分派給其他代理 |
+| `/pstack:noodle-mode` | 自動從 `todos.md` 或 GitHub Issues 取得工作，做到 PR 通過驗證 |
 | `/pstack:swarm` | 把工作分給多個並行子代理，彙整成一份報告 |
 | `/pstack:show-me-your-work` | 逐筆記錄決策和證據，方便事後檢查 |
 | `/pstack:loop` | 定時重複執行提示，直到檢查通過 |
@@ -294,6 +296,43 @@ Agent 存取 plugin 自己的資料夾時，不會跳出權限詢問。它的子
 - 決策記錄在 `~/.local/share/opencode2-pstack/<專案>/<session>/decisions.tsv`。代理只能新增，不能修改。壓縮對話或重啟後，主管會從這裡接續。
 - `/pstack:coordinator off` 換回原本的代理和模型。
 
+## noodle 模式
+
+`/pstack:noodle-mode` 會在你離開時逐項處理工作清單。它預設關閉，只有你能啟動。`/pstack:poteto-mode --noodle` 效果相同。寫在參數後面的文字會交給每個開發代理。
+
+把工作寫在專案根目錄的 `todos.md`：
+
+```md
+## Ready
+
+- [ ] 訂單頁加上 CSV 匯出
+  下方縮排的文字屬於同一項工作。
+```
+
+對 `## Ready` 底下每個未勾選的項目，plugin 會建立分支和 worktree、啟動開發代理，再由另一個代理驗證結果。驗證失敗會退回一次，第二次失敗就標為受阻。由你合併，合併後 plugin 會勾選該項目。檔案其他內容不會變動，代理也不能編輯它。工作期間改了某項的文字，新文字會當成新的工作，舊的則停下來等你決定。
+
+- `--github` 改為處理有 `pstack:ready` 標籤的 issue，並用標籤顯示狀態。加上標籤後才被編輯的 issue 會先擱置，等你重新加上標籤，因為任何人都能編輯自己開的 issue。`--auto` 只找到 GitHub Issues 時就用它，找到多個來源時會問你，都沒有則用 `todos.md`。目前還不能讀取 Jira 和 Linear。
+- 專案沒有 GitHub remote 時，每項工作的成果是一個通過驗證的本機分支。請用 `git merge` 合併；squash 或 rebase 後，plugin 無法得知已經合併。
+- `/pstack:noodle-mode` 會顯示每項工作的狀態，`/pstack:review` 也會。`pause` 不再接新工作，`resume` 繼續。`stop` 會等進行中的工作做完，`stop --now` 立即中斷並保留 worktree。重新啟動時會再試受阻的工作。
+- 同時最多處理兩項。滿 8 小時，或有五個 PR 等你處理時，就不再接新工作。連續三項受阻，或模型沒有回應又沒有備援時會暫停。`--for 3h` 可以更改時間。
+- 執行期間，這個 session 會是[主管代理](#主管代理)。不論 `gate.merge` 怎麼設定，專案裡的代理都不能合併，而且使用者介面必須有錄影作為證據。
+- 沒有工作時不會呼叫模型。OpenCode 重新啟動後，再次開啟該專案就會接續進行。
+
+設定可以寫在兩個[設定檔](#合併關卡)的任一個。以下是預設值：
+
+```jsonc
+{
+  "noodle": {
+    "source": "todo", // 或 "github"、"auto"
+    "label": "pstack:ready",
+    "checkEvery": "10 minutes",
+    "maxParallel": 2,
+    "maxAwaitingApproval": 5,
+    "stopAfter": "8 hours"
+  }
+}
+```
+
 ## 運作方式
 
 pstack 是為 Cursor 寫的：它的 skills 會要求模型使用 Cursor 的工具、模型和自動化。這個 plugin 不改寫那些 skills，而是幾乎原封不動地載入，再附上一份 [adapter](./docs/adapter.md)，告訴模型每個 Cursor 名稱在 OpenCode 裡對應什麼。光靠文字說明做不到的部分，就由 plugin 的程式處理。
@@ -313,7 +352,7 @@ flowchart LR
   yours --> plugin
   subgraph opencode["OpenCode 裡"]
     skills["66 個 skills<br/>pstack:*"]
-    commands["73 個指令<br/>/pstack:how、/pstack:loop 等"]
+    commands["74 個指令<br/>/pstack:how、/pstack:loop 等"]
     agents["1 個代理、6 個子代理"]
     hooks["Hooks<br/>adapter、備援、壓縮"]
   end

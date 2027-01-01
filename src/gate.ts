@@ -5,7 +5,8 @@ import { resolve } from "node:path";
 import type { Plugin } from "@opencode/plugin";
 import { GUARD_PREFIX, isBugFix, issuesOf, sensitiveFiles } from "./boundaries.ts";
 import { currentVerdict, evidenceFolder, evidenceProblem, isPass, keepEvidence, type Submission, submissionProblem, type Verdict, writeRecord } from "./evidence.ts";
-import { attemptOf, branchWork, type Change, checksProblem, currentBranch, defaultBranch, findPullRequest, listPullRequests, neededChecks, readChange, readFileAt, repoOf, run } from "./github.ts";
+import { attemptOf, BRANCH, branchWork, type Change, checksProblem, currentBranch, defaultBranch, findPullRequest, listPullRequests, nameOf, neededChecks, readBranch, readChange, readFileAt, repoOf, run } from "./github.ts";
+import { projectOf } from "./log.ts";
 import { type Gate, type Mode, PROJECT_FILE, type Settings, readSettings } from "./settings.ts";
 import { type Action, actionsIn, type Merge, type Push, type Rerun, withFlag } from "./shell.ts";
 
@@ -25,9 +26,9 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 const keyOf = ({ repo, number }: Pick<Change, "repo" | "number">) => `gate:${repo}#${number}`;
 
 /** The pull request that a verifier's brief names on its `PR: <number or URL>` line. */
-export const pullRequestOf = (brief: string) => brief.match(/^PR:[ \t]*`?#?(\d+|https?:\/\/\S+?)`?[ \t]*$/m)?.[1];
+export const pullRequestOf = (brief: string) => brief.match(/^PR:[ \t]*`?#?(\d+|https?:\/\/\S+?|branch:\S+?)`?[ \t]*$/m)?.[1];
 
-export function createGate(ctx: Context, { userFile, data, tell, passed }: { userFile: string; data: string; /** Runs after a pass is recorded. */ passed: (change: Change, settings: Settings, sessionID: string) => void; tell: (sessionID: string, text: string) => Promise<unknown> }) {
+export function createGate(ctx: Context, { userFile, data, tell, passed, isNoodle }: { userFile: string; data: string; /** Runs after a pass is recorded. */ passed: (change: Change, settings: Settings, sessionID: string) => void; /** True while noodle mode runs in this repository. */ isNoodle: (repository: string) => Promise<boolean>; tell: (sessionID: string, text: string) => Promise<unknown> }) {
   const directoryOf = async (sessionID: string) => (await ctx.session.get({ sessionID })).location.directory;
   const userLayer = () => ({ name: `\`${userFile}\``, isUser: true, text: existsSync(userFile) ? readFileSync(userFile, "utf8") : undefined });
 
@@ -50,7 +51,8 @@ export function createGate(ctx: Context, { userFile, data, tell, passed }: { use
   const verdictsOn = (change: Change) => stored<Verdict>(`${keyOf(change)}:verdict:`);
   const isGranted = async (change: Change, kind: "skip" | "approval") => (await stored<Grant>(`${keyOf(change)}:${kind}:`)).some(({ patch }) => patch === change.patch);
 
-  const findChange = async (cwd: string, selector?: string, repo?: string) => readChange(cwd, await findPullRequest(cwd, selector, repo));
+  const findChange = async (cwd: string, selector?: string, repo?: string) =>
+    selector?.startsWith(BRANCH) ? readBranch(cwd, selector.slice(BRANCH.length), await projectOf(cwd)) : readChange(cwd, await findPullRequest(cwd, selector, repo));
 
   /** Why this change is sensitive. A verifier's mark stays on the pull request, whatever changes later. */
   async function sensitiveIn(change: Change, { sensitivePaths }: Gate): Promise<string[]> {
@@ -105,6 +107,9 @@ export function createGate(ctx: Context, { userFile, data, tell, passed }: { use
     throw error;
   }
 
+  /** No setting and no approval changes this one, because the user is the one who merges what noodle mode makes. */
+  const noodleStop = (what: string) => refuse(what, "noodle mode runs in this project, and only the user merges then", "Leave it for them, on GitHub or in a terminal, and go on with other work.");
+
   async function checkMerge(sessionID: string, cwd: string, line: string, action: Merge): Promise<string> {
     cwd = action.dir ?? cwd;
     const own = "Run `gh pr merge <number>` as a direct command, with the number written out";
@@ -118,6 +123,7 @@ export function createGate(ctx: Context, { userFile, data, tell, passed }: { use
       await settle(sessionID, cwd, (await localSettings(cwd)).gate.merge, refuse("this merge", `it cannot check the pull request, because ${message(error)}`, `${own}.`));
       return line;
     }
+    if (await isNoodle(await repositoryOf(cwd))) throw noodleStop(`the merge of ${nameOf(change)}`);
     const { gate, problems } = await settingsAt(cwd, change.base);
     if (gate.merge === "off") return line;
     const name = `the merge of PR ${change.number}`;
@@ -145,6 +151,7 @@ export function createGate(ctx: Context, { userFile, data, tell, passed }: { use
 
   /** The Git folder that all worktrees of a repository share. */
   const repositoryOf = (cwd: string) => run("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd).then((path) => realpathSync(path.trim()), () => cwd);
+  const isMainCheckout = (cwd: string) => run("git", ["rev-parse", "--path-format=absolute", "--git-dir"], cwd).then(async (path) => realpathSync(path.trim()) === (await repositoryOf(cwd)), () => false);
   const pushKey = async (cwd: string) => `gate:push:${await repositoryOf(cwd)}`;
 
   async function checkPush(sessionID: string, { dir, remote, targets, all }: Push) {
@@ -153,6 +160,7 @@ export function createGate(ctx: Context, { userFile, data, tell, passed }: { use
     const own = await currentBranch(dir!);
     const goesThere = all || (targets.length ? targets.some((target) => (["HEAD", "@"].includes(target) ? own : target) === branch) : own === branch);
     if (!goesThere) return;
+    if (await isNoodle(await repositoryOf(dir!))) throw noodleStop(`this push to \`${branch}\``);
     const { gate } = await localSettings(dir!);
     if (gate.merge === "off") return;
     const key = await pushKey(dir!);
@@ -209,6 +217,7 @@ export function createGate(ctx: Context, { userFile, data, tell, passed }: { use
     let line = input.command;
     for (const action of actions) {
       if (action.kind === "push") await checkPush(sessionID, action);
+      if (action.kind === "local-merge" && (await isNoodle(await repositoryOf(action.dir!))) && (await isMainCheckout(action.dir!))) throw noodleStop("this merge");
       if (action.kind === "rerun") await checkRerun(sessionID, action.dir!, action);
       if (action.kind === "create") {
         const file = action.bodyFile && action.bodyFile !== "-" ? resolve(action.dir!, action.bodyFile) : undefined;
@@ -221,8 +230,10 @@ export function createGate(ctx: Context, { userFile, data, tell, passed }: { use
     return line;
   }
 
-  const stopUnchecked = async (sessionID: string, cwd: string, what: string) =>
-    settle(sessionID, cwd, (await localSettings(cwd)).gate.merge, refuse("this merge", `it cannot check a merge through ${what}`, "Use `gh pr merge <number>`."));
+  const stopUnchecked = async (sessionID: string, cwd: string, what: string) => {
+    if (await isNoodle(await repositoryOf(cwd))) throw noodleStop("this merge");
+    await settle(sessionID, cwd, (await localSettings(cwd)).gate.merge, refuse("this merge", `it cannot check a merge through ${what}`, "Use `gh pr merge <number>`."));
+  };
 
   const describeVerdict = ({ result, sha, at, sessionID, model, report, evidence }: Verdict) => [
     `Verdict: ${result} at ${sha.slice(0, 7)}, ${at}, session ${sessionID}${model ? `, ${model}` : ""}`,
@@ -262,11 +273,11 @@ export function createGate(ctx: Context, { userFile, data, tell, passed }: { use
 
     async submit(submission: Submission, sessionID: string): Promise<string> {
       const cwd = await directoryOf(sessionID);
-      const problem = submissionProblem(submission);
+      const problem = submissionProblem(submission, await isNoodle(await repositoryOf(cwd)));
       if (problem) throw new Error(`pstack did not record the verdict: ${problem}.`);
       const change = await findChange(cwd, submission.pr.replace(/^#/, ""));
       const head = (await run("git", ["rev-parse", "HEAD"], cwd)).trim();
-      if (head !== change.headRefOid) throw new Error(`pstack did not record the verdict: this folder is at \`${head}\`, and the head of PR ${change.number} is \`${change.headRefOid}\`. Check out that commit, and verify it.`);
+      if (head !== change.headRefOid) throw new Error(`pstack did not record the verdict: this folder is at \`${head}\`, and the head of ${nameOf(change)} is \`${change.headRefOid}\`. Check out that commit, and verify it.`);
       const edited = (await run("git", ["status", "--porcelain", "--untracked-files=no"], cwd)).trim();
       if (edited) throw new Error(`pstack did not record the verdict: tracked files differ from the commit, so you did not verify the code that would land.\n${edited}`);
       const { model } = await ctx.session.get({ sessionID });
@@ -286,7 +297,7 @@ export function createGate(ctx: Context, { userFile, data, tell, passed }: { use
       writeRecord(folder, verdict);
       await ctx.storage.set(`${keyOf(change)}:verdict:${at}:${randomUUID()}`, verdict);
       if (isPass(verdict)) passed(change, await settingsAt(cwd, change.base), sessionID);
-      return `Recorded ${verdict.result} on PR ${change.number} at ${head}. The evidence is in ${folder}. It stays on this machine, so describe it in the PR comment, and do not upload it.`;
+      return `Recorded ${verdict.result} on ${nameOf(change)} at ${head}. The evidence is in ${folder}. It stays on this machine, so describe it in the PR comment, and do not upload it.`;
     },
 
     async describe(sessionID: string, selector: string): Promise<string> {
@@ -384,6 +395,15 @@ export function createGate(ctx: Context, { userFile, data, tell, passed }: { use
       const { gate } = await settingsAt(cwd, change.base);
       const rest = (await changeProblem(cwd, change, gate))?.approval ? ` It is sensitive, so it also needs \`/pstack:approve ${change.number}\`.` : "";
       return `pstack lets PR ${change.number} merge without a verdict, as long as its code stays as it is now.${rest}`;
+    },
+
+    repositoryOf,
+    /** How far one pull request or branch is, for noodle mode. */
+    async progress(cwd: string, selector: string) {
+      const change = await findChange(cwd, selector);
+      const verdict = currentVerdict(await verdictsOn(change), change);
+      const problem = await changeProblem(cwd, change, (await settingsAt(cwd, change.base)).gate);
+      return { change, problem, result: verdict && (isPass(verdict) ? ("pass" as const) : ("fail" as const)), report: verdict?.report ?? "" };
     },
 
     /** The settings on the default branch. */
