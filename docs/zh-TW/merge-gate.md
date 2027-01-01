@@ -36,7 +36,7 @@
 
 ## 使用者介面
 
-**錄影預設開啟，但不是必要條件。** 改到使用者介面時，驗證代理會在瀏覽器中實際操作並錄影，你看影片就能知道效果，不必讀程式碼。它會優先使用專案原有的 Playwright 或 Cypress，沒有的話就把 Playwright 裝在 repo 之外。無法錄影時，有截圖就可以，電腦上沒有瀏覽器時附上測試紀錄也行，`/pstack:evidence` 和 `/pstack:review` 會顯示沒有錄影的原因。把 `gate.uiRecording` 設為 `false`，就不再要求錄影。[noodle 模式](./noodle-mode.md)比較嚴格：它在你離開時工作，所以不論這個設定為何，介面改動都必須錄影。
+**錄影預設開啟，但不是必要條件。** 改到使用者介面時，驗證代理會在瀏覽器中實際操作並錄影，你看影片就能知道效果，不必讀程式碼。它會優先使用專案原有的 Playwright 或 Cypress，沒有的話就把 Playwright 裝在 repo 之外。無法錄影時，有截圖就可以，電腦上沒有瀏覽器時附上測試紀錄也行，`/pstack:evidence` 和 `/pstack:review` 會顯示沒有錄影的原因。Plugin 會依改動的檔案判斷，例如 `.html`、`.css`、`.vue`、`.tsx`，所以驗證代理不能說這不是介面改動來跳過錄影。把 `gate.uiRecording` 設為 `false`，就不再要求錄影。[noodle 模式](./noodle-mode.md)比較嚴格：它在你離開時工作，所以不論這個設定為何，介面改動都必須錄影。
 
 **[Bombadil](https://github.com/antithesishq/bombadil) 預設關閉。** 它會隨機點擊和輸入，找出沒人想到的問題，例如以特殊順序點擊後出現的錯誤。把 `gate.bombadil` 設為 `true` 即可使用。驗證代理做完自己的檢查後，會再執行 Bombadil 兩分鐘，並告訴你發現了什麼。它只回報：找到問題不會讓驗證失敗，也不會擋下合併。開啟前請注意：
 

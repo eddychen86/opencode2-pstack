@@ -4,7 +4,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Plugin } from "@opencode/plugin";
 import { GUARD_PREFIX, isBugFix, issuesOf, sensitiveFiles } from "./boundaries.ts";
-import { currentVerdict, evidenceFolder, evidenceProblem, isPass, keepEvidence, lintProblem, missingAnswer, type Submission, submissionProblem, type Verdict, writeRecord } from "./evidence.ts";
+import { currentVerdict, evidenceFolder, evidenceProblem, isPass, keepEvidence, lintProblem, missingAnswer, surfaceProblem, type Submission, submissionProblem, type Verdict, writeRecord } from "./evidence.ts";
 import { attemptOf, BRANCH, branchWork, type Change, checksProblem, currentBranch, defaultBranch, findPullRequest, listPullRequests, nameOf, neededChecks, readBranch, readChange, readFileAt, repoOf, run } from "./github.ts";
 import { projectOf } from "./log.ts";
 import { type Gate, type Mode, PROJECT_FILE, type Settings, readSettings } from "./settings.ts";
@@ -283,7 +283,8 @@ export function createGate(ctx: Context, { userFile, data, tell, passed, isNoodl
 
     async submit(submission: Submission, sessionID: string): Promise<string> {
       const cwd = await directoryOf(sessionID);
-      const problem = submissionProblem(submission, await isNoodle(await repositoryOf(cwd)));
+      const hasNoodle = await isNoodle(await repositoryOf(cwd));
+      const problem = submissionProblem(submission, hasNoodle);
       if (problem) throw new Error(`pstack did not record the verdict: ${problem}.`);
       const change = await findChange(cwd, submission.pr.replace(/^#/, ""));
       const head = (await run("git", ["rev-parse", "HEAD"], cwd)).trim();
@@ -291,7 +292,8 @@ export function createGate(ctx: Context, { userFile, data, tell, passed, isNoodl
       const edited = (await run("git", ["status", "--porcelain", "--untracked-files=no"], cwd)).trim();
       if (edited) throw new Error(`pstack did not record the verdict: tracked files differ from the commit, so you did not verify the code that would land.\n${edited}`);
       const settings = await settingsAt(cwd, change.base);
-      const missing = missingAnswer(submission, settings.gate) ?? (settings.gate.noNewLintViolations ? lintProblem(submission) : undefined);
+      const checksScreens = hasNoodle || settings.gate.uiRecording || settings.gate.bombadil;
+      const missing = (checksScreens ? surfaceProblem(submission, change.files) : undefined) ?? missingAnswer(submission, settings.gate) ?? (settings.gate.noNewLintViolations ? lintProblem(submission) : undefined);
       if (missing) throw new Error(`pstack did not record the verdict: ${missing}.`);
       const { model } = await ctx.session.get({ sessionID });
       const at = new Date().toISOString();
