@@ -20,7 +20,7 @@ export const ROW = {
 };
 
 /** Keeps a cell on one line, and keeps a spreadsheet from running it. */
-const cell = (text: string) => text.replace(/[\t\r\n]+/g, " ").replace(/^(?=[=+\-@])/, "'");
+export const cell = (text: string) => text.replace(/[\t\r\n]+/g, " ").replace(/^(?=[=+\-@])/, "'");
 
 export function addRow(file: string, row: Row): void {
   mkdirSync(dirname(file), { recursive: true });

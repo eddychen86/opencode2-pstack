@@ -10,6 +10,8 @@ import { findChain, fromRef, isModelFailure, ownDelay, type Route, shouldMove, t
 import { createGate, WRITE_TOOLS } from "./gate.ts";
 import { isRemoteWrite, shellProblem } from "./coordinator.ts";
 import { addRow, lastRows, logFile, ROW, type Row } from "./log.ts";
+import { REPORT, type Report } from "./mistakes.ts";
+import { createPrevention } from "./prevention.ts";
 import { type AvailableModel, COORDINATOR_ROLE, FALLBACK, findProblems, parseRoles, resolveChain } from "./models.ts";
 import { choosePreset, type Config, hasOnlySettings, parseConfig } from "./presets.ts";
 import { loadedSkills, resumeNote } from "./resume.ts";
@@ -37,7 +39,10 @@ const VERDICT = "pstack_verdict";
 /** Hands out the work, and never does it. */
 const COORDINATOR = `${PREFIX}coordinator`;
 const LOG = "pstack_log";
-const AGENTS = [GENERAL, READONLY, VERIFIER, COORDINATOR, ...AGENT_FILES.map((name) => PREFIX + name)];
+/** Looks for the same mistake after a bug fix. */
+const SCOUT = `${PREFIX}mistake-scout`;
+const MISTAKE = "pstack_mistake";
+const AGENTS = [GENERAL, READONLY, VERIFIER, COORDINATOR, SCOUT, ...AGENT_FILES.map((name) => PREFIX + name)];
 
 type Field = { key: string; type: "string"; title: string; required: true; minLength?: number; default?: string; options?: { value: string; label: string; description: string }[] };
 type Source = { id: string; path: string; description: string; hidden: boolean; body: string };
@@ -72,7 +77,7 @@ export default Plugin.define({
 
     /** Shows the user a line in the chat, without a model call. */
     const tell = (sessionID: string, text: string) => ctx.session.synthetic({ sessionID, text, description: text, resume: false });
-    const gate = createGate(ctx, { userFile: MODELS_FILE, data: DATA_DIR, tell });
+    const gate = createGate(ctx, { userFile: MODELS_FILE, data: DATA_DIR, tell, passed: (...pass) => prevention.passed(...pass) });
 
     const readConfig = (): Config | undefined => {
       const text = existsSync(MODELS_FILE) ? readFileSync(MODELS_FILE, "utf8") : undefined;
@@ -129,6 +134,24 @@ export default Plugin.define({
       const root = await rootOf(sessionID);
       return logFile(DATA_DIR, root.location.directory, root.id);
     };
+
+    const prevention = createPrevention(ctx, {
+      data: DATA_DIR,
+      scout: SCOUT,
+      worker: `${PREFIX}poteto-agent`,
+      workerRules: join(PSTACK, "skills/poteto-mode/worker.md"),
+      correct: join(PSTACK, "skills/correct/SKILL.md"),
+      settings: gate.settings,
+      rootOf,
+      tell,
+      async modelOf(sessionID, role) {
+        const { available, chosen } = await readModels(sessionID);
+        const [model] = resolveChain((chosen.get(role) ?? defaults.get(role) ?? ["auto"])[0], available);
+        if (model.includes("/")) return model;
+        const { model: own } = await ctx.session.get({ sessionID });
+        return own && toRef(own);
+      },
+    });
 
     async function activate(sessionID: string) {
       // A subagent keeps the preset it started on, so its backups still match its model when the parent switches.
@@ -195,6 +218,17 @@ export default Plugin.define({
           { action: "subagent", resource: "*", effect: "deny" },
         );
       });
+      editor.update(SCOUT, (agent) => {
+        const { head, body } = parseMarkdown(join(PACKAGE, "docs/scout.md"));
+        agent.description = String(head.description);
+        agent.mode = "subagent";
+        agent.instructions = body;
+        agent.permissions.push(
+          { action: "question", resource: "*", effect: "deny" },
+          { action: "edit", resource: "*", effect: "deny" },
+          { action: "subagent", resource: "*", effect: "deny" },
+        );
+      });
       editor.update(COORDINATOR, (agent) => {
         const { head, body } = parseMarkdown(join(PACKAGE, "docs/coordinator.md"));
         agent.description = String(head.description);
@@ -218,6 +252,12 @@ export default Plugin.define({
         });
       }
     });
+
+    /** The user corrects the main session, so only that one notes corrections. */
+    async function recordsMistakes(sessionID: string) {
+      const { parentID, location } = await ctx.session.get({ sessionID });
+      return !parentID && gate.settingsNow(location.directory).prevention.afterBugFix !== "off" && active(sessionID);
+    }
 
     await ctx.tool.transform((editor) => {
       editor.add({
@@ -244,12 +284,22 @@ export default Plugin.define({
         },
       });
     });
+    await ctx.tool.transform((editor) => {
+      editor.add({
+        name: MISTAKE,
+        description: "Record one kind of mistake that agents make in this project, so that it can be made impossible once it repeats. Use it when the user corrects something that you or another agent wrote.",
+        input: REPORT,
+        options: { codemode: false },
+        execute: async (input, { sessionID }) => ({ content: await prevention.record(input as Report, sessionID) }),
+      });
+    });
     // Other agents do not see the tool, so their requests stay as they were. The verifier loses the tools that write, because a user's
     // `"*": allow` rule comes after its own rules and would give them back.
     await ctx.session.hook("context", async ({ agent, sessionID, tools }) => {
       if (agent !== VERIFIER) delete tools[VERDICT];
-      if (agent === VERIFIER || agent === COORDINATOR) for (const name of WRITE_TOOLS) delete tools[name];
+      if ([VERIFIER, COORDINATOR, SCOUT].includes(agent)) for (const name of WRITE_TOOLS) delete tools[name];
       if (agent !== COORDINATOR && (await rootOf(sessionID)).agent !== COORDINATOR) delete tools[LOG];
+      if (agent !== SCOUT && !(await recordsMistakes(sessionID))) delete tools[MISTAKE];
     });
 
     const commands: CommandDefinition[] = skills.map((skill) => ({
@@ -396,6 +446,7 @@ export default Plugin.define({
       name: `${PREFIX}review`,
       description: "List the pull requests that wait for you, and what happened since you last looked",
       execute: async ({ sessionID }) => {
+        prevention.advance(sessionID);
         await tell(sessionID, await gate.review(sessionID).catch((error) => `pstack cannot list the pull requests: ${error.message}.`));
       },
     });
@@ -522,9 +573,9 @@ export default Plugin.define({
       const { tool, sessionID } = event;
       const { id, path, agent, prompt, command } = (event.input ?? {}) as { id?: unknown; path?: unknown; agent?: unknown; prompt?: unknown; command?: unknown };
       const isCoordinator = event.agent === COORDINATOR;
-      if (isCoordinator) {
+      if (isCoordinator || event.agent === SCOUT) {
         const problem = tool === "shell" ? shellProblem(String(command)) : WRITE_TOOLS.includes(tool) || isRemoteWrite(tool) ? `\`${tool}\` changes files or pull requests` : undefined;
-        if (problem) throw new Error(`pstack stopped this call: ${problem}, and \`${COORDINATOR}\` changes nothing itself. Give this step to a worker, or tell the user.`);
+        if (problem) throw new Error(`pstack stopped this call: ${problem}, and \`${event.agent}\` changes nothing itself. ${isCoordinator ? "Give this step to a worker, or tell the user." : "Use another command that only reads."}`);
       }
       if (tool === "subagent" && (await active(sessionID))) {
         // pstack's own text says `poteto-agent`. Start pstack's, unless another agent has that ID.
@@ -569,5 +620,7 @@ export default Plugin.define({
       const file = isCoordinator ? await logOf(sessionID) : "";
       if (loaded.length || isCoordinator) await ctx.session.instructions.entry.put({ sessionID, key: RESUME, value: resumeNote(loaded, isCoordinator ? { file, rows: lastRows(file, 15) } : undefined) });
     });
+
+    return prevention.watch(ctx.location.directory);
   },
 });

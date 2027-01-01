@@ -23,7 +23,8 @@ if (args[1] === "merge") { appendFileSync(process.env.HOME + "/merges", args.joi
 const prs = JSON.parse(readFileSync(process.env.HOME + "/prs.json", "utf8"));
 const done = (value) => { console.log(typeof value === "string" ? value : JSON.stringify(value)); process.exit(0); };
 const command = args.slice(0, 2).join(" ");
-if (command === "pr list") done(Object.values(prs).filter((pr) => pr.state.toLowerCase() === args[args.indexOf("--state") + 1]));
+const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
+if (command === "pr list") done(Object.values(prs).filter((pr) => ["all", pr.state.toLowerCase()].includes(flag("--state")) && (!flag("--head") || flag("--head") === pr.headRefName)));
 if (command === "pr create") done("created");
 if (command === "pr checks") done(prs[args[2].split("/").at(-1)].required ?? []);
 if (command === "repo view") done("o/r");
@@ -68,8 +69,8 @@ afterAll(async () => {
 
 /** Publishes the branch's head as the pull request's head, as GitHub would. */
 async function publish(number: number, tree: string, statusCheckRollup: object[] = [], values: object = {}) {
-  await git(tree, "push", "-qf", "origin", `HEAD:refs/pull/${number}/head`);
-  const pr = { number, url: `https://github.com/o/r/pull/${number}`, title: "A change", state: "OPEN", headRefOid: await git(tree, "rev-parse", "HEAD"), baseRefName: "main", body: "", statusCheckRollup, ...values };
+  await git(tree, "push", "-qf", "origin", `HEAD:refs/pull/${number}/head`, "HEAD");
+  const pr = { number, url: `https://github.com/o/r/pull/${number}`, title: "A change", state: "OPEN", headRefOid: await git(tree, "rev-parse", "HEAD"), headRefName: await git(tree, "branch", "--show-current"), isCrossRepository: false, baseRefName: "main", body: "", statusCheckRollup, ...values };
   writeFileSync(prs, JSON.stringify({ ...JSON.parse(readFileSync(prs, "utf8")), [number]: pr }));
   return pr.headRefOid;
 }
@@ -393,4 +394,80 @@ test("/pstack:review lists what waits for the user, and what happened", async ()
   expect(second.approval).toBe(first.approval);
   expect(second.events).toStartWith("Stopped");
   expect(second.events).toContain("none");
+}, 60_000);
+
+const children = async (id: string) => (await opencode.api("GET", `/api/session?parentID=${id}`)) as { id: string; agent: string; title: string; location: { directory: string } }[];
+const childOf = (id: string, agent: string) => until(`a ${agent}`, async () => (await children(id)).find((child) => child.agent === agent));
+const record = () => readFileSync(join(opencode.home, "data/opencode2-pstack/o/r/mistakes.tsv"), "utf8");
+const report = (name: string, places: object[]) => ({ name, wrong: "a > LIMIT", right: "a >= LIMIT", places });
+
+test("a bug fix that passes starts a search, and a repeated mistake gets one guard that only the user lands", async () => {
+  const same = { "a.ts": "// a\nif (a > LIMIT) stop();\n", "b.ts": "if (b > LIMIT) stop();\n" };
+  const { number, tree, head } = await openPullRequest(same, { title: "fix: the limit" });
+  const { id } = await submit(tree, number);
+  const scout = await childOf(id, "pstack:mistake-scout");
+  await wait(scout.id);
+  expect(mock.calls.findLast((call) => call.tools.includes("pstack_mistake") && call.messages.includes("Known mistakes"))!.tools).not.toContain("write");
+  expect(await shell(scout.id, "touch x")).toContain("changes nothing itself");
+  expect(await call(scout.id, "pstack_mistake", report("strict-limit", [{ file: "a.ts", line: 9 }]))).toContain("has no text on line 9");
+  expect(await call(scout.id, "pstack_mistake", report("strict-limit", [{ file: "a.ts", line: 2 }, { file: "b.ts", line: 1 }]))).toContain("3 times");
+
+  const worker = await childOf(id, "pstack:poteto-agent");
+  const brief = await until("the brief", async () => mock.calls.findLast((call) => call.messages.includes("make one repeated mistake impossible"))?.messages);
+  await wait(worker.id);
+  for (const text of ["a.ts:2", "b.ts:1", `--base pr-${number}`]) expect(brief).toContain(text);
+  const { location } = await opencode.api("GET", `/api/session/${worker.id}`);
+  expect(await git(location.directory, "rev-parse", "HEAD")).toBe(head);
+  const branch = await git(location.directory, "branch", "--show-current");
+  expect(branch).toStartWith("prevent/strict-limit-");
+
+  // The guard's own pull request passes. It starts no search, and no agent can merge it.
+  writeFileSync(join(location.directory, "guard.txt"), "x\n");
+  await git(location.directory, "add", ".");
+  await git(location.directory, "commit", "-qm", "guard");
+  const guard = ++next;
+  await publish(guard, location.directory, [], { title: "fix: guard" });
+  const verified = await submit(location.directory, guard);
+  await until("the note", async () => `${JSON.stringify(await opencode.api("GET", `/api/session/${verified.id}/message`))}${await inbox(verified.id)}`.includes("passed its verification and waits") || undefined);
+  expect(await children(verified.id)).toEqual([]);
+  expect(await shell(await openPstack(), `gh pr merge ${guard}`)).toContain("the user decides on those");
+
+  // While it is open, another class waits. When the user closes it, that one is not proposed again, and the next one starts.
+  expect(await call(scout.id, "pstack_mistake", report("other", [{ file: "a.ts", line: 1 }]))).toContain("2 times");
+  await Bun.sleep(1000);
+  expect((await children(id)).filter(({ agent }) => agent === "pstack:poteto-agent")).toHaveLength(1);
+  await publish(guard, location.directory, [], { state: "CLOSED" });
+  await command(id, "review");
+  await until("the next guard", async () => (await children(id)).some(({ title }) => title === "Guard against other") || undefined);
+  expect(record()).toContain("\tstrict-limit\tguard-rejected\t");
+}, 60_000);
+
+test("one mistake is only recorded, and a second session adds to it", async () => {
+  const fix = async () => {
+    const { number, tree } = await openPullRequest({}, { title: "fix(ui): the date" });
+    const { id } = await submit(tree, number);
+    await submit(tree, number);
+    return { id, scout: await childOf(id, "pstack:mistake-scout") };
+  };
+  const [first, second] = [await fix(), await fix()];
+  expect((await children(first.id)).length).toBe(1);
+  expect(await call(first.scout.id, "pstack_mistake", report("local-date", []))).toContain("1 times");
+  expect(await call(second.scout.id, "pstack_mistake", report("local-date", []))).toContain("2 times");
+}, 60_000);
+
+test("a correction by the user goes into the same record, and off turns all of it off", async () => {
+  const id = await openPstack();
+  expect(await call(id, "pstack_mistake", report("corrected", []))).toContain("1 times");
+  const { number, tree } = await openPullRequest({}, { title: "feat: no bug" });
+  const feature = await submit(tree, number);
+  const settings = join(opencode.home, "config/opencode/opencode2-pstack.jsonc");
+  writeFileSync(settings, '{ "prevention": { "afterBugFix": "off" } }');
+  const quiet = await openPullRequest({}, { title: "fix: quiet" });
+  const off = await submit(quiet.tree, quiet.number);
+  await shell(id, "true");
+  expect(mock.calls.at(-1)!.tools).not.toContain("pstack_mistake");
+  rmSync(settings);
+  await Bun.sleep(500);
+  expect(await children(feature.id)).toEqual([]);
+  expect(await children(off.id)).toEqual([]);
 }, 60_000);

@@ -1,9 +1,12 @@
-// Reads the `gate` settings. The user's file and the project's file have the same shape, and the project's values win.
+// Reads the `gate` and `prevention` settings. The user's file and the project's file have the same shape, and the project's values win.
 import { type ParseError, parse, printParseErrorCode } from "jsonc-parser";
 import { SENSITIVE } from "./boundaries.ts";
 
 const MODES = ["block", "warn", "off"] as const;
 const CHOICES = { merge: MODES, onePrPerBug: MODES, uiDriver: ["playwright", "browse"] } as const;
+const PREVENTION = { afterBugFix: ["pr", "record", "off"], weeklyScan: [true, false] } as const;
+export type Prevention = { /** What happens after a bug fix passes. */ afterBugFix: "pr" | "record" | "off"; weeklyScan: boolean };
+export type Settings = { gate: Gate; prevention: Prevention; problems: string[] };
 export type Mode = (typeof MODES)[number];
 export type Gate = { merge: Mode; onePrPerBug: Mode; uiDriver: "playwright" | "browse"; /** How often the checks of one commit may run again. */ ciReruns: number; sensitivePaths: string[] };
 /** Only the user's own file, with `isUser`, can take away a built-in path. */
@@ -27,9 +30,21 @@ function addPaths(gate: Gate, value: unknown, isUser = false): string[] {
 }
 
 /** Later layers win, and lists add up. A value that cannot be read is a problem, and leaves the setting as it was. */
-export function readGate(layers: readonly Layer[]): { gate: Gate; problems: string[] } {
+export function readSettings(layers: readonly Layer[]): Settings {
   const gate: Gate = { merge: "block", onePrPerBug: "block", uiDriver: "playwright", ciReruns: 1, sensitivePaths: [...SENSITIVE] };
+  const prevention: Prevention = { afterBugFix: "pr", weeklyScan: false };
   const problems: string[] = [];
+  /** The settings under this name, and a problem when they are not an object. */
+  const groupIn = (root: Record<string, unknown>, group: string, name: string) => {
+    if (root[group] !== undefined && !isObject(root[group])) problems.push(`${name}: \`${group}\` is not an object.`);
+    return Object.entries(isObject(root[group]) ? root[group] : {});
+  };
+  const choose = (target: object, group: string, known: Record<string, readonly unknown[]>, key: string, value: unknown, name: string) => {
+    const choices = Object.hasOwn(known, key) ? known[key] : undefined;
+    if (!choices) problems.push(`${name}: \`${group}.${key}\` is not a setting.`);
+    else if (!choices.includes(value)) problems.push(`${name}: \`${group}.${key}\` is ${JSON.stringify(value)}, not ${choices.map((choice) => JSON.stringify(choice)).join(" or ")}.`);
+    else Object.assign(target, { [key]: value });
+  };
   for (const { name, text, isUser } of layers) {
     if (text === undefined) continue;
     const errors: ParseError[] = [];
@@ -39,12 +54,8 @@ export function readGate(layers: readonly Layer[]): { gate: Gate; problems: stri
       problems.push(`${name} cannot be read (${errors.length ? `${printParseErrorCode(errors[0].error)} on line ${line}` : "it is not an object"}).`);
       continue;
     }
-    if (root.gate === undefined) continue;
-    if (!isObject(root.gate)) {
-      problems.push(`${name}: \`gate\` is not an object.`);
-      continue;
-    }
-    for (const [key, value] of Object.entries(root.gate)) {
+    for (const [key, value] of groupIn(root, "prevention", name)) choose(prevention, "prevention", PREVENTION, key, value, name);
+    for (const [key, value] of groupIn(root, "gate", name)) {
       if (key === "sensitivePaths") {
         problems.push(...addPaths(gate, value, isUser).map((problem) => `${name}: \`gate.sensitivePaths\` ${problem}.`));
         continue;
@@ -54,11 +65,8 @@ export function readGate(layers: readonly Layer[]): { gate: Gate; problems: stri
         else problems.push(`${name}: \`gate.ciReruns\` is ${JSON.stringify(value)}, not a whole number.`);
         continue;
       }
-      const choices: readonly unknown[] | undefined = CHOICES[key as keyof typeof CHOICES];
-      if (!choices) problems.push(`${name}: \`gate.${key}\` is not a setting.`);
-      else if (!choices.includes(value)) problems.push(`${name}: \`gate.${key}\` is ${JSON.stringify(value)}, not ${choices.map((choice) => JSON.stringify(choice)).join(" or ")}.`);
-      else Object.assign(gate, { [key]: value });
+      choose(gate, "gate", CHOICES, key, value, name);
     }
   }
-  return { gate, problems };
+  return { gate, prevention, problems };
 }

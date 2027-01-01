@@ -19,6 +19,9 @@ export function sensitiveFiles(files: readonly string[], entries: readonly strin
   return files.filter((file) => matchers.some((item) => item.test(file)));
 }
 
+/** Starts the branch of every pull request that guards against a repeated mistake. */
+export const GUARD_PREFIX = "prevent/";
+
 export const isBugFix = (title: string) => /^fix(\([^)]*\))?!?:/i.test(title.trim());
 
 /** The issues that a text closes, such as `Fixes #12`. Links to another repository's issue keep its name. */

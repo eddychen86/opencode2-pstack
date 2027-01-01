@@ -28,7 +28,7 @@ function seatOf(value: unknown): string | undefined {
 export function hasOnlySettings(text: string): boolean {
   const errors: ParseError[] = [];
   const root: unknown = parse(text, errors, { allowTrailingComma: true });
-  return !errors.length && isObject(root) && "gate" in root && !("preset" in root) && !("presets" in root);
+  return !errors.length && isObject(root) && ("gate" in root || "prevention" in root) && !("preset" in root) && !("presets" in root);
 }
 
 export function parseConfig(text: string, knownRoles: Iterable<string>): Config {
