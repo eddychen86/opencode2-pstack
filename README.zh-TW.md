@@ -66,6 +66,7 @@ npm install --omit=dev
 ## 內容
 
 - 66 個 skills，每個都有對應指令：pstack 全部 63 個，加上 cursor-team-kit 的 `deslop`、`control-ui`、`control-cli`。[查看清單](#skills)。
+- 主管代理 `pstack:coordinator`：只派工，不改任何東西。[說明](#主管代理)。
 - 子代理：`pstack:poteto-agent`、`pstack:verifier`、`pstack:comment-sicko`、`pstack:generalPurpose`、`pstack:generalPurpose-readonly`。
 - 合併關卡：在使用 pstack 的 session 中，PR 要先經過另一個代理驗證，代理才能合併。[詳細說明](#合併關卡)。
 - `/pstack:loop` 和 Benny 改用 OpenCode 內建的自動化。
@@ -132,6 +133,7 @@ Agent 存取 plugin 自己的資料夾時，不會跳出權限詢問。它的子
 
 | 指令 | 用途 |
 | --- | --- |
+| `/pstack:coordinator` | 把這個 session 變成主管，將目標分派給其他代理 |
 | `/pstack:swarm` | 把工作分給多個並行子代理，彙整成一份報告 |
 | `/pstack:show-me-your-work` | 逐筆記錄決策和證據，方便事後檢查 |
 | `/pstack:loop` | 定時重複執行提示，直到檢查通過 |
@@ -206,7 +208,7 @@ Agent 存取 plugin 自己的資料夾時，不會跳出權限詢問。它的子
 | `"fallback"` | 給沒有設定備援的 pstack session 使用，例如主 session |
 | `"inherit-parent"` | 使用啟動子代理的那個 session 的模型 |
 
-角色有 `feature, refactoring`、`bug-fix`、`perf-issue`、`hillclimb`、`judgment and prose`、`arena runners`、`arena cross-judge pool`、`swarm workers`、`interrogate reviewers`。沒寫的角色會用 pstack 的預設模型；你沒有該模型時，沿用主 session 的模型。
+角色有 `feature, refactoring`、`bug-fix`、`perf-issue`、`hillclimb`、`judgment and prose`、`arena runners`、`arena cross-judge pool`、`swarm workers`、`interrogate reviewers`。沒寫的角色會用 pstack 的預設模型；你沒有該模型時，沿用主 session 的模型。另外有一個 `coordinator` 角色，設定[主管代理](#主管代理)的模型；沒設定時沿用 session 目前的模型。
 
 ### 選擇目前 session 的 preset
 
@@ -260,6 +262,15 @@ Agent 存取 plugin 自己的資料夾時，不會跳出權限詢問。它的子
 
 它的限制：plugin 只知道證據存在、沒有被換掉，不知道內容是不是真的，所以重要的改動請你自己看一下。代理如果把合併指令藏在腳本裡，仍可能繞過；要封住這一點，請在 GitHub 上也設定必過的檢查。目前只支援 GitHub，而且需要已登入的 `gh`。
 
+## 主管代理
+
+目標包含好幾項工作時，用 `/pstack:coordinator <目標>` 把 session 變成只負責派工的主管。它會拆解目標、為每項工作建立 worktree 並啟動開發代理、安排驗證每個 PR，再回報每項工作的狀態。只有一個小改動時，用 `/pstack:poteto-mode` 比較快，也比較省。
+
+- 主管不能改檔案、commit、push、開 PR 或合併。它的 shell 只能執行查詢指令、`git fetch`、`git worktree add`，以及更改 issue 的標籤和狀態。其他指令由 plugin 擋下，不依賴模型自律。開發代理的權限不受影響。
+- PR 由你合併，或請另一個 session 合併。`/pstack:review` 會列出這些 PR。
+- 決策記錄在 `~/.local/share/opencode2-pstack/<專案>/<session>/decisions.tsv`。代理只能新增，不能修改。壓縮對話或重啟後，主管會從這裡接續。
+- `/pstack:coordinator off` 換回原本的代理和模型。
+
 ## 運作方式
 
 pstack 是為 Cursor 寫的：它的 skills 會要求模型使用 Cursor 的工具、模型和自動化。這個 plugin 不改寫那些 skills，而是幾乎原封不動地載入，再附上一份 [adapter](./docs/adapter.md)，告訴模型每個 Cursor 名稱在 OpenCode 裡對應什麼。光靠文字說明做不到的部分，就由 plugin 的程式處理。
@@ -279,8 +290,8 @@ flowchart LR
   yours --> plugin
   subgraph opencode["OpenCode 裡"]
     skills["66 個 skills<br/>pstack:*"]
-    commands["72 個指令<br/>/pstack:how、/pstack:loop 等"]
-    agents["5 個子代理"]
+    commands["73 個指令<br/>/pstack:how、/pstack:loop 等"]
+    agents["1 個代理、5 個子代理"]
     hooks["Hooks<br/>adapter、備援、壓縮"]
   end
   plugin --> skills

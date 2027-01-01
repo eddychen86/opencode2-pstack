@@ -8,7 +8,9 @@ import { parse as parseYaml } from "yaml";
 import { SUBMISSION, type Submission } from "./evidence.ts";
 import { findChain, fromRef, isModelFailure, ownDelay, type Route, shouldMove, toRef } from "./fallback.ts";
 import { createGate, WRITE_TOOLS } from "./gate.ts";
-import { type AvailableModel, FALLBACK, findProblems, parseRoles, resolveChain } from "./models.ts";
+import { isRemoteWrite, shellProblem } from "./coordinator.ts";
+import { addRow, lastRows, logFile, ROW, type Row } from "./log.ts";
+import { type AvailableModel, COORDINATOR_ROLE, FALLBACK, findProblems, parseRoles, resolveChain } from "./models.ts";
 import { choosePreset, type Config, hasOnlySettings, parseConfig } from "./presets.ts";
 import { loadedSkills, resumeNote } from "./resume.ts";
 import { worktreeOf, worktreeProblem } from "./worktree.ts";
@@ -32,7 +34,10 @@ const AGENT_FILES = ["poteto-agent", "comment-sicko"];
 /** The only agent that can record a verdict on a pull request. */
 const VERIFIER = `${PREFIX}verifier`;
 const VERDICT = "pstack_verdict";
-const AGENTS = [GENERAL, READONLY, VERIFIER, ...AGENT_FILES.map((name) => PREFIX + name)];
+/** Hands out the work, and never does it. */
+const COORDINATOR = `${PREFIX}coordinator`;
+const LOG = "pstack_log";
+const AGENTS = [GENERAL, READONLY, VERIFIER, COORDINATOR, ...AGENT_FILES.map((name) => PREFIX + name)];
 
 type Field = { key: string; type: "string"; title: string; required: true; minLength?: number; default?: string; options?: { value: string; label: string; description: string }[] };
 type Source = { id: string; path: string; description: string; hidden: boolean; body: string };
@@ -102,8 +107,8 @@ export default Plugin.define({
         return rest.length ? `${first} (if it fails: ${rest.join(", then ")})` : first;
       };
       const roles = [...defaults].map(([role, slugs]) => [role, chosen.get(role) ?? slugs] as const);
-      const general = chosen.get(FALLBACK);
-      const lines = [...roles, ...(general ? [[FALLBACK, general] as const] : [])].map(([role, entries]) => `- ${role}: ${entries.map(describe).join(", ")}`);
+      const extra = [COORDINATOR_ROLE, FALLBACK].flatMap((role) => (chosen.has(role) ? [[role, chosen.get(role)!] as const] : []));
+      const lines = [...roles, ...extra].map(([role, entries]) => `- ${role}: ${entries.map(describe).join(", ")}`);
       const origin = preset
         ? `They come from the preset \`${preset}\` in the models file. The user switches with \`/pstack:preset\`.`
         : chosen.size
@@ -113,6 +118,17 @@ export default Plugin.define({
       const report = problems.length ? `\n\nTell the user about these problems in the models file:\n\n${problems.map((problem) => `- ${problem}`).join("\n")}` : "";
       return `Role models. ${origin}\n\n${lines.join("\n")}${report}`;
     }
+
+    /** The session that the user talks to. */
+    async function rootOf(sessionID: string) {
+      let session = await ctx.session.get({ sessionID });
+      while (session.parentID) session = await ctx.session.get({ sessionID: session.parentID });
+      return session;
+    }
+    const logOf = async (sessionID: string) => {
+      const root = await rootOf(sessionID);
+      return logFile(DATA_DIR, root.location.directory, root.id);
+    };
 
     async function activate(sessionID: string) {
       // A subagent keeps the preset it started on, so its backups still match its model when the parent switches.
@@ -125,6 +141,7 @@ export default Plugin.define({
         `- \`<package>\` is \`${PACKAGE}\`. \`<pstack>\` is \`${PSTACK}\`. poteto-mode is \`${join(PSTACK, "skills/poteto-mode/SKILL.md")}\`.`,
         `- This session's ID is \`${sessionID}\`.`,
         `- The models file is \`${MODELS_FILE}\`.`,
+        `- The run's decision log is \`${await logOf(sessionID)}\`.`,
         `- The browser tool for checks is \`${await gate.driver(sessionID)}\`.`,
         "",
         await models(sessionID),
@@ -178,6 +195,13 @@ export default Plugin.define({
           { action: "subagent", resource: "*", effect: "deny" },
         );
       });
+      editor.update(COORDINATOR, (agent) => {
+        const { head, body } = parseMarkdown(join(PACKAGE, "docs/coordinator.md"));
+        agent.description = String(head.description);
+        agent.mode = "primary";
+        agent.instructions = body;
+        agent.permissions.push({ action: "edit", resource: "*", effect: "deny" });
+      });
       for (const name of AGENT_FILES) {
         const { head, body } = parseMarkdown(join(PSTACK, "agents", `${name}.md`));
         editor.update(PREFIX + name, (agent) => {
@@ -207,10 +231,25 @@ export default Plugin.define({
         },
       });
     });
+    await ctx.tool.transform((editor) => {
+      editor.add({
+        name: LOG,
+        description: "Add one row to this run's decision log. Rows cannot be changed later, so correct a wrong one with a new row.",
+        input: ROW,
+        options: { codemode: false },
+        execute: async (input, { sessionID }) => {
+          const file = await logOf(sessionID);
+          addRow(file, input as Row);
+          return { content: `Added to ${file}.` };
+        },
+      });
+    });
     // Other agents do not see the tool, so their requests stay as they were. The verifier loses the tools that write, because a user's
     // `"*": allow` rule comes after its own rules and would give them back.
-    await ctx.session.hook("context", ({ agent, tools }) => {
-      for (const name of agent === VERIFIER ? WRITE_TOOLS : [VERDICT]) delete tools[name];
+    await ctx.session.hook("context", async ({ agent, sessionID, tools }) => {
+      if (agent !== VERIFIER) delete tools[VERDICT];
+      if (agent === VERIFIER || agent === COORDINATOR) for (const name of WRITE_TOOLS) delete tools[name];
+      if (agent !== COORDINATOR && (await rootOf(sessionID)).agent !== COORDINATOR) delete tools[LOG];
     });
 
     const commands: CommandDefinition[] = skills.map((skill) => ({
@@ -291,6 +330,57 @@ export default Plugin.define({
         void answer
           .then((name) => (name ? usePreset(sessionID, name) : undefined))
           .catch((error) => console.error("pstack preset:", error));
+      },
+    });
+
+    const beforeKey = (sessionID: string) => `coordinator:${sessionID}`;
+
+    async function stopCoordinator(sessionID: string) {
+      const session = await ctx.session.get({ sessionID });
+      if (session.agent !== COORDINATOR) return tell(sessionID, "pstack: this session is not a coordinator.");
+      const before = (await ctx.storage.get(beforeKey(sessionID))) as { agent: string; model?: string } | undefined;
+      const agent = before?.agent ?? (await ctx.agent.list()).data.find((item) => item.mode !== "subagent" && !item.hidden && item.id !== COORDINATOR)!.id;
+      await ctx.session.switchAgent({ sessionID, agent });
+      if (before?.model) await ctx.session.switchModel({ sessionID, model: fromRef(before.model) });
+      await ctx.storage.remove(beforeKey(sessionID));
+      await tell(sessionID, `pstack: this session is \`${agent}\` again, and can change files. Workers that are still running go on.`);
+    }
+
+    async function startCoordinator(sessionID: string) {
+      const session = await ctx.session.get({ sessionID });
+      if (session.agent === COORDINATOR) return;
+      const { available, chosen } = await readModels(sessionID);
+      const [model] = resolveChain(chosen.get(COORDINATOR_ROLE)?.[0] ?? "auto", available);
+      const switches = model.includes("/");
+      const agent = session.agent ?? (await ctx.agent.list()).data.find((item) => item.mode !== "subagent" && !item.hidden && item.id !== COORDINATOR)!.id;
+      // A session that never switched has no model of its own, and runs on the default.
+      const standard = switches && !session.model ? (await ctx.model.default({ location: { directory: session.location.directory } })).data : undefined;
+      const own = session.model ? toRef(session.model) : standard ? `${standard.providerID}/${standard.id}` : undefined;
+      await ctx.storage.set(beforeKey(sessionID), { agent, ...(switches && own ? { model: own } : {}) });
+      await ctx.session.switchAgent({ sessionID, agent: COORDINATOR });
+      if (switches) await ctx.session.switchModel({ sessionID, model: fromRef(model) });
+      await activate(sessionID);
+    }
+
+    commands.push({
+      name: COORDINATOR,
+      description: "Turn this session into a coordinator that hands a goal to workers and changes no code, such as /pstack:coordinator <goal>, or /pstack:coordinator off",
+      execute: async ({ sessionID, prompt, delivery }) => {
+        const goal = prompt.text.trim();
+        if (goal === "off") {
+          await stopCoordinator(sessionID);
+          return;
+        }
+        if (!goal) {
+          await tell(sessionID, `Name the goal, such as \`/${COORDINATOR} <goal>\`. \`/${COORDINATOR} off\` goes back.`);
+          return;
+        }
+        if ((await ctx.session.get({ sessionID })).parentID) {
+          await tell(sessionID, "pstack: only the main session can be a coordinator, because a worker cannot start workers of its own workers.");
+          return;
+        }
+        await startCoordinator(sessionID);
+        await ctx.session.prompt({ ...prompt, sessionID, delivery, text: goal });
       },
     });
 
@@ -430,7 +520,12 @@ export default Plugin.define({
 
     await ctx.tool.hook("execute.before", async (event) => {
       const { tool, sessionID } = event;
-      const { id, path, agent, prompt } = (event.input ?? {}) as { id?: unknown; path?: unknown; agent?: unknown; prompt?: unknown };
+      const { id, path, agent, prompt, command } = (event.input ?? {}) as { id?: unknown; path?: unknown; agent?: unknown; prompt?: unknown; command?: unknown };
+      const isCoordinator = event.agent === COORDINATOR;
+      if (isCoordinator) {
+        const problem = tool === "shell" ? shellProblem(String(command)) : WRITE_TOOLS.includes(tool) || isRemoteWrite(tool) ? `\`${tool}\` changes files or pull requests` : undefined;
+        if (problem) throw new Error(`pstack stopped this call: ${problem}, and \`${COORDINATOR}\` changes nothing itself. Give this step to a worker, or tell the user.`);
+      }
       if (tool === "subagent" && (await active(sessionID))) {
         // pstack's own text says `poteto-agent`. Start pstack's, unless another agent has that ID.
         if (typeof agent === "string" && AGENTS.includes(PREFIX + agent) && !(await ctx.agent.list()).data.some((item) => item.id === agent)) {
@@ -438,6 +533,10 @@ export default Plugin.define({
         }
         const worktree = typeof prompt === "string" && worktreeOf(prompt);
         const problem = worktree && worktreeProblem(worktree);
+        const { agent: chosen, sessionID: resumed } = event.input as { agent?: string; sessionID?: string };
+        if (isCoordinator && !worktree && !resumed && ![READONLY, "explore"].includes(chosen ?? "")) {
+          throw new Error("pstack did not start the subagent: a worker of the coordinator needs a worktree of its own. Create it with `git worktree add`, put `Worktree: <absolute path>` on a line of its own in the brief, then call again.");
+        }
         if (problem) throw new Error(`pstack did not start the subagent: ${problem}. Create the worktree or correct the \`Worktree:\` line, then call again.`);
       }
       if (tool === "skill" && typeof id === "string") {
@@ -466,7 +565,9 @@ export default Plugin.define({
       const entries = await ctx.session.instructions.entry.list({ sessionID });
       const earlier = String(entries.find((entry) => entry.key === RESUME)?.value ?? "");
       const loaded = loadedSkills(await ctx.session.context({ sessionID }), skills, earlier);
-      if (loaded.length) await ctx.session.instructions.entry.put({ sessionID, key: RESUME, value: resumeNote(loaded) });
+      const isCoordinator = (await ctx.session.get({ sessionID })).agent === COORDINATOR;
+      const file = isCoordinator ? await logOf(sessionID) : "";
+      if (loaded.length || isCoordinator) await ctx.session.instructions.entry.put({ sessionID, key: RESUME, value: resumeNote(loaded, isCoordinator ? { file, rows: lastRows(file, 15) } : undefined) });
     });
   },
 });
