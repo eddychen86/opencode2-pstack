@@ -14,6 +14,9 @@ Needs OpenCode 2.6 or later.
 opencode plugin add github:eddychen86/opencode2-pstack
 ```
 
+> [!IMPORTANT]
+> **We recommend that you do not use this plugin together with [oh-my-opencode-slim](https://github.com/alvinunreal/oh-my-opencode-slim) (OMO Slim).** Both hand out work to their own subagents, choose the models for them, and add a panel to the sidebar, so their instructions and settings can get in each other's way. Using both at once has not been tested. Turn one off before you use the other.
+
 ### Update
 
 The plugin stays on the version you installed. To get a newer one, run these in the same folder:
