@@ -93,11 +93,25 @@ test.concurrent("503: retries the first model, then moves on", async () => {
 test.concurrent("the sidebar learns the role of a subagent from the call, else from its model", async () => {
   const { parent, child } = await spawn("role", "alpha/ok-a");
   const other = await spawn("no-role", "alpha/parent");
-  const named = await spawn("named-role", "alpha/parent role=hillclimb");
+  const named = await spawn("named-role", "role=hillclimb");
   const ask = async () => (await opencode.api("POST", `/api/rpc/opencode2-pstack.status/read?${new URLSearchParams({ "location[directory]": opencode.project })}`, { input: { sessionID: parent, subagents: [child, other.child, named.child] } })).output;
   const { working } = await until("the role", async () => { const now = await ask(); return now.working.length > 1 ? now : undefined; });
   expect(working).toEqual([{ id: child, role: "judgment and prose" }, { id: named.child, role: "hillclimb" }]);
 }, 60_000);
+
+test.concurrent("a role without a model: the plugin fills it in, and its backup takes over", async () => {
+  const run = await delegate("role-model", "role=hillclimb");
+  expect([...new Set(run.calls)]).toEqual(["alpha/tool-http401-a", "beta/ok-tool"]);
+  expect(run.state).toBe("completed");
+}, 90_000);
+
+test.concurrent("a model that is not the role's: nothing starts, and the agent hears why", async () => {
+  const parent = await session("alpha/parent");
+  await usePstack(parent.id, "[[wrong-model]] SPAWN pstack:generalPurpose alpha/ok-a role=hillclimb END");
+  await wait(parent.id);
+  expect(await opencode.api("GET", `/api/session?parentID=${parent.id}`)).toEqual([]);
+  expect(mock.calls.filter((call) => call.tag === "wrong-model").at(-1)!.messages).toContain("keepModel: true");
+}, 90_000);
 
 test.concurrent("429 with a ten-minute Retry-After: does not wait for it", async () => {
   const run = await delegate("limit", "alpha/http429-long");

@@ -14,10 +14,10 @@ import { REPORT, type Report } from "./mistakes.ts";
 import { createNoodle, isNoodle } from "./noodle.ts";
 import { createPrevention } from "./prevention.ts";
 import { createReport } from "./report.ts";
-import { type AvailableModel, COORDINATOR_ROLE, FALLBACK, findProblems, parseRoles, resolveChain } from "./models.ts";
+import { type AvailableModel, COORDINATOR_ROLE, FALLBACK, findProblems, isModel, parseRoles, resolveChain } from "./models.ts";
 import { choosePreset, type Config, hasOnlySettings, parseConfig } from "./presets.ts";
 import { loadedSkills, resumeNote } from "./resume.ts";
-import { NO_ROLE, roleOf, roleOfCall, roleOfModel, withRole } from "./role.ts";
+import { callsUpTo, modelFor, roleOf, roleOfModel, withRole } from "./role.ts";
 import { createStart } from "./start.ts";
 import { type Question, STATUS, type Status } from "./status.ts";
 import { parseCommand, TODO_FILE } from "./tasks.ts";
@@ -155,7 +155,7 @@ export default Plugin.define({
     const start = createStart(ctx, async (sessionID, role) => {
       const { available, chosen } = await readModels(sessionID);
       const [model] = resolveChain((chosen.get(role) ?? defaults.get(role) ?? ["auto"])[0], available);
-      if (model.includes("/")) return model;
+      if (isModel(model)) return model;
       const { model: own } = await ctx.session.get({ sessionID });
       return own && toRef(own);
     }, noteRole);
@@ -326,7 +326,7 @@ export default Plugin.define({
       if ([VERIFIER, COORDINATOR, SCOUT].includes(agent)) for (const name of WRITE_TOOLS) delete tools[name];
       if (agent !== COORDINATOR && (await rootOf(sessionID)).agent !== COORDINATOR) delete tools[LOG];
       if (agent !== SCOUT && !(await recordsMistakes(sessionID))) delete tools[MISTAKE];
-      // A field is harder to forget than a line in the brief. `execute.before` copies it into the brief.
+      // A field is harder to forget than a line in the brief. `execute.before` copies it into the brief, and fills in the model.
       if (tools.subagent && (await active(sessionID))) tools.subagent.input = withRole(tools.subagent.input, await roleNames(sessionID));
     });
 
@@ -429,7 +429,7 @@ export default Plugin.define({
       if (session.agent === COORDINATOR) return;
       const { available, chosen } = await readModels(sessionID);
       const [model] = resolveChain(chosen.get(COORDINATOR_ROLE)?.[0] ?? "auto", available);
-      const switches = model.includes("/");
+      const switches = isModel(model);
       const agent = session.agent ?? (await ctx.agent.list()).data.find((item) => item.mode !== "subagent" && !item.hidden && item.id !== COORDINATOR)!.id;
       // A session that never switched has no model of its own, and runs on the default.
       const standard = switches && !session.model ? (await ctx.model.default({ location: { directory: session.location.directory } })).data : undefined;
@@ -592,6 +592,18 @@ export default Plugin.define({
       return [...new Set([...defaults.keys(), ...chosen.keys()])].filter((role) => role !== FALLBACK && role !== COORDINATOR_ROLE);
     };
 
+    /** The input of a `subagent` call with the model of its role. A subagent that goes on keeps the model it has. */
+    async function withModel<T extends { prompt: string; model?: string; sessionID?: string }>(sessionID: string, id: string, input: T): Promise<T> {
+      const calls = callsUpTo(await ctx.session.context({ sessionID }), id);
+      const call = calls.at(-1);
+      const { roles } = await seatsOf(sessionID);
+      const found = roles.find(({ role }) => role === call?.role);
+      if (!call || !found || input.sessionID) return input;
+      const { model: _, ...rest } = input;
+      const model = modelFor(found.role, found.seats, calls.filter(({ role }) => role === call.role));
+      return { ...rest, prompt: `Role: ${found.role}\n${input.prompt}`, ...(model ? { model } : {}) } as T;
+    }
+
     /** Keeps the role of a subagent for the sidebar: the one in its brief, else the only one that starts on its model. */
     async function findRole(sessionID: string, brief: string) {
       const { parentID, model } = await ctx.session.get({ sessionID });
@@ -688,8 +700,7 @@ export default Plugin.define({
         if (typeof agent === "string" && AGENTS.includes(PREFIX + agent) && !(await ctx.agent.list()).data.some((item) => item.id === agent)) {
           event.input = { ...(event.input as object), agent: PREFIX + agent };
         }
-        const role = roleOfCall(await ctx.session.context({ sessionID }), event.id);
-        if (role && role !== NO_ROLE) event.input = { ...(event.input as object), prompt: `Role: ${role}\n${prompt}` };
+        event.input = await withModel(sessionID, event.id, event.input as { prompt: string; model?: string; sessionID?: string });
         const worktree = typeof prompt === "string" && worktreeOf(prompt);
         const problem = worktree && worktreeProblem(worktree);
         const { agent: chosen, sessionID: resumed } = event.input as { agent?: string; sessionID?: string };
