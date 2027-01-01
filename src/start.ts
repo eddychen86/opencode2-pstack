@@ -7,10 +7,11 @@ type Options = { parentID?: string; agent: string; /** The role in the models fi
 export type Start = (options: Options) => Promise<string>;
 
 /** Starts a session of its own, next to the subagents of `parentID`. `modelOf` gives the model for a role, or undefined for the default. */
-export const createStart = (ctx: Context, modelOf: (sessionID: string, role: string) => Promise<string | undefined>): Start =>
+export const createStart = (ctx: Context, modelOf: (sessionID: string, role: string) => Promise<string | undefined>, noteRole: (sessionID: string, role: string) => Promise<unknown>): Start =>
   async ({ parentID, agent, role, title, directory, text, before }) => {
     const model = parentID ? await modelOf(parentID, role) : undefined;
     const { id } = await ctx.session.create({ ...(parentID ? { parentID } : {}), agent, title, location: { directory }, ...(model ? { model: fromRef(model) } : {}) });
+    await noteRole(id, role);
     await before?.(id);
     await ctx.session.prompt({ sessionID: id, text });
     return id;

@@ -51,6 +51,22 @@ The roles are `feature, refactoring`, `bug-fix`, `perf-issue`, `hillclimb`, `jud
 
 A `pstack-models.md` from an earlier version still works until `opencode2-pstack.jsonc` exists. `/pstack:setup-pstack` moves its roles into a preset.
 
+## See it in the sidebar
+
+In the terminal, the sidebar of a session has a `pstack` box. Each role has its own color from your theme. It reads the server every two seconds, and calls no model.
+
+| Line | What it says |
+| --- | --- |
+| `● in use` | pstack's instructions are in this session. `○ not used yet` means that no pstack command, skill, or agent has run in it. `✗ error` means that the plugin does not answer on the server, with the reason below |
+| `Preset` | The preset of this session, and the default when that is another one. Click it to choose another |
+| `Mode` | Shown only for a coordinator, or while noodle mode runs in the project |
+| `!` | A problem in the models file, such as a model or variant that you do not have |
+| `Roles` | Every role of the preset by name. While subagents work in a role, its tasks stand below it: what each one does, and the model and effort that it uses now. After a move to a backup, that is the backup. `+1 backup` counts the backups that are left. Click a task to open its session |
+
+In a pstack session, the agent names the role in each `subagent` call, and the box takes it from there. When a call names none, it takes the only role that starts on the same model. When there is no such role, the task stands under the name of its agent, after the roles.
+
+Click the title to fold the box. OpenCode hides the sidebar in a narrow terminal, and in the session of a subagent.
+
 ## How a move to a backup works
 
 [The flowchart](./how-it-works.md#when-a-model-fails) shows each decision.

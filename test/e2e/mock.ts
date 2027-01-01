@@ -64,8 +64,9 @@ export function startMock(sideEffects: string) {
       if (model === "parent") {
         const spawn = text.match(/SPAWN (.*?) END/)?.[1];
         if (!spawn || ranTool) return say(model, "PARENT_DONE");
-        const [agent, child, worktree] = spawn.split(" ");
-        return callTool(model, "subagent", { agent, description: tag, prompt: `[[${tag}]] do the work${worktree ? `\nWorktree: ${worktree}` : ""}`, ...(child ? { model: child } : {}) });
+        const role = spawn.match(/ role=(\S+)/)?.[1];
+        const [agent, child, worktree] = spawn.replace(/ role=\S+/, "").split(" ");
+        return callTool(model, "subagent", { agent, description: tag, prompt: `[[${tag}]] do the work${worktree ? `\nWorktree: ${worktree}` : ""}`, ...(child ? { model: child } : {}), ...(role ? { role } : {}) });
       }
       if (model === "caller") {
         // Makes the tool call that the newest message spells out.

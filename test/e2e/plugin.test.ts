@@ -14,6 +14,7 @@ const out = mkdtempSync(join(tmpdir(), "opencode2-pstack-pack-"));
 const mock = startMock(out);
 let registry: ReturnType<typeof Bun.serve>;
 let opencode: Awaited<ReturnType<typeof startOpenCode>>;
+let home: ReturnType<typeof createHome>;
 
 /** Serves this package, and sends every other request to the public registry. */
 async function startRegistry() {
@@ -36,7 +37,7 @@ async function startRegistry() {
 
 beforeAll(async () => {
   registry = await startRegistry();
-  const home = createHome(
+  home = createHome(
     {
       model: "alpha/ok-a",
       providers: {
@@ -75,6 +76,29 @@ test("registers every skill as a command and the agents as subagents", async () 
   const own = ["poteto-agent", "comment-sicko", "generalPurpose", "generalPurpose-readonly"];
   expect(own.filter((id) => !agents.includes(`pstack:${id}`))).toEqual([]);
   expect(own.filter((id) => agents.includes(id))).toEqual([]);
+}, 60_000);
+
+test("the terminal's sidebar shows the installed plugin and its models", async () => {
+  const { id } = await opencode.api("POST", "/api/session", { title: "sidebar", location: { directory: opencode.project } });
+  let screen = "";
+  const env = { ...home.env, TERM: "xterm-256color" };
+  const terminal = Bun.spawn([home.bin, "--server", opencode.url, "--session", id], {
+    cwd: home.project,
+    env,
+    terminal: { cols: 160, rows: 50, data: (_, bytes) => void (screen += new TextDecoder().decode(bytes)) },
+  });
+  /** What was drawn so far, without colors and cursor moves. */
+  const drawn = () => screen.replace(/\x1b\[[\d;?]*[a-zA-Z]/g, "");
+  try {
+    await until("the sidebar", async () => drawn().includes("none, skill defaults") || undefined);
+    expect(drawn()).toContain("○ not used yet");
+    expect(drawn()).toContain("interrogate reviewers");
+    await opencode.api("POST", `/api/session/${id}/command`, { name: "pstack:unslop", text: "hello" });
+    await until("the session in use", async () => drawn().includes("● in use") || undefined);
+  } finally {
+    terminal.kill();
+    await terminal.exited;
+  }
 }, 60_000);
 
 test.each(skills)("/pstack:%s loads its skill and the adapter", async (name) => {
