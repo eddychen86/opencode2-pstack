@@ -1,0 +1,63 @@
+# 模型與備援
+
+[English](../en/models.md) · [所有文件](../../README.zh-TW.md#文件)
+
+執行 `/pstack:setup-pstack`，或自行編輯 `~/.config/opencode/opencode2-pstack.jsonc`。檔案裡可以有一或多組 preset，每組各自設定每個角色的模型：
+
+```jsonc
+{
+  "preset": "quality", // 新 session 的預設值
+  "presets": {
+    "quality": {
+      "bug-fix": {
+        "model": [
+          { "id": "anthropic/claude-opus-5-5", "variant": "high" },
+          { "id": "openai/gpt-6.2-sol", "variant": "high" } // 第一個失敗時接手
+        ]
+      },
+      "arena runners": [
+        { "model": "anthropic/claude-opus-5-5#high" },
+        { "model": "google/gemini-4-neon#high" }
+      ],
+      "fallback": { "model": "openai/gpt-6.2-sol#medium" }
+    },
+    "cheap": {
+      "extends": "quality", // 沿用 quality，只改下面的角色
+      "bug-fix": { "model": "openai/gpt-6.2-sol#medium" }
+    }
+  }
+}
+```
+
+| 寫法 | 意思 |
+| --- | --- |
+| `{ "id": "provider/model", "variant": "high" }` | `opencode models` 列出的模型，以及推理等級。可以簡寫成 `"provider/model#high"` |
+| `"model": [A, B]` | 一個子代理先用 `A`，`A` 呼叫失敗時換成 `B` |
+| `[{ "model": A }, { "model": B }]` | 兩個子代理同時執行，用於可以填多個模型的角色 |
+| `"extends"` | 沿用另一組 preset，只改你寫出來的角色 |
+| `"fallback"` | 給沒有設定備援的 pstack session 使用，例如主 session |
+| `"inherit-parent"` | 使用啟動子代理的那個 session 的模型 |
+
+角色有 `feature, refactoring`、`bug-fix`、`perf-issue`、`hillclimb`、`judgment and prose`、`arena runners`、`arena cross-judge pool`、`swarm workers`、`interrogate reviewers`。沒寫的角色會用 pstack 的預設模型；你沒有該模型時，沿用主 session 的模型。另外有一個 `coordinator` 角色，設定[主管代理](./coordinator.md)的模型；沒設定時沿用 session 目前的模型。
+
+## 選擇目前 session 的 preset
+
+`/pstack:preset` 會開啟選單，`/pstack:preset cheap` 則直接切換。兩者都不會呼叫模型。
+
+- 只影響目前的 session，重新啟動後仍然有效。其他 session 和預設值都不變。
+- 切換後才啟動的子代理會使用新的 preset。已經在執行的子代理會保留原本的模型和備援。
+- 不會改變主 session 的模型，請照平常的方式在 OpenCode 裡切換。
+- 選單只在終端機介面顯示。使用其他介面時，請直接輸入名稱。
+
+舊版的 `pstack-models.md` 在 `opencode2-pstack.jsonc` 建立之前仍然有效。`/pstack:setup-pstack` 會把裡面的角色移到 preset。
+
+## 換到備援模型的方式
+
+每一步的判斷請見[流程圖](./how-it-works.md#模型失敗時)。
+
+- 備援請選不同供應商的模型。同一家的模型可能共用額度，額度用完時備援也會失敗。
+- 登入、額度或請求錯誤會立刻切換。限流、伺服器錯誤或斷線會先試最多 3 次，備援鏈較長時次數較少。
+- 同一個 session 會從失敗的那一步繼續，已執行的工具不會重跑。
+- 主 session 會收到通知，列出前後兩個模型和原因。
+- 使用者取消、內容過濾拒答時不會切換。TLS 憑證錯誤也不會，因為 OpenCode 不會把它交給 plugin 處理。
+- 如果其他 plugin（例如 oh-my-opencode-slim）已經換過模型，就不再介入。
