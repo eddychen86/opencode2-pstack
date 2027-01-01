@@ -12,6 +12,10 @@ Each version lists what it adds, changes, and fixes. **Breaking** marks a change
 - A weekly report about pull requests, off by default. With `report.weekly: true`, the plugin writes a file with how many were merged, verified, and reverted, and how long they waited for you. No model call is needed, and no agent is shown the numbers. [What is in it](https://github.com/eddychen86/opencode2-pstack/blob/main/docs/en/weekly-report.md).
 - A colored `pstack` box in the terminal's sidebar. It shows whether pstack is in use in the session, the preset, and the roles. A role at work lists its tasks, each with the model that it really uses, also after a move to a backup. Problems in the models file show there too. Click the preset to change it. [What each line says](https://github.com/eddychen86/opencode2-pstack/blob/main/docs/en/models.md#see-it-in-the-sidebar).
 
+### Changed
+
+- The plugin fills in the model and the effort of a subagent from the preset. The agent names only the role, so it can no longer copy them wrongly. A model that you ask for in a task still wins. [Which model a subagent gets](https://github.com/eddychen86/opencode2-pstack/blob/main/docs/en/models.md#which-model-a-subagent-gets).
+
 ## 0.4.0-beta - 2027-01-01
 
 **This is a beta. Noodle mode still has to be tested, and it may not work for you.** Linear and Jira were only tested against simulated servers so far. Everything else below can be used without noodle mode, which stays off until you start it.

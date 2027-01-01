@@ -40,6 +40,15 @@
 
 角色有 `feature, refactoring`、`bug-fix`、`perf-issue`、`hillclimb`、`judgment and prose`、`arena runners`、`arena cross-judge pool`、`swarm workers`、`interrogate reviewers`。沒寫的角色會用 pstack 的預設模型；你沒有該模型時，沿用主 session 的模型。另外有一個 `coordinator` 角色，設定[主管代理](./coordinator.md)的模型；沒設定時沿用 session 目前的模型。
 
+## 子代理會用到哪個模型
+
+代理只註明每個子代理的角色，模型和推理等級由 plugin 依照 preset 填入，所以代理不會抄錯。
+
+- 想讓某個任務改用其他模型，直接在 prompt 裡說明，例如「這次用 `openai/gpt-6.2-sol`，推理等級 low」。代理會在呼叫時標記，plugin 就保留你的選擇。
+- 角色填了多個模型時，子代理會依序分到清單中的下一個模型。代理也可以從清單中挑一個，例如選擇不同供應商的評審。
+- 代理填了不屬於該角色的模型，又沒有標記是你的選擇時，子代理不會啟動。代理會收到這個角色該用的模型，再重新呼叫。
+- 設為 `"inherit-parent"`，或代理找不到適合的角色時，plugin 不會填入模型。
+
 ## 選擇目前 session 的 preset
 
 `/pstack:preset` 會開啟選單，`/pstack:preset cheap` 則直接切換。兩者都不會呼叫模型。

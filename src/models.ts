@@ -19,6 +19,8 @@ export function parseRoles(text: string): Map<string, string[]> {
 }
 
 const chainOf = (entry: string) => entry.split(/->|→/).map((slug) => slug.trim()).filter(Boolean);
+/** False for `inherit-parent`, also with the reason after it, which can name a model. */
+export const isModel = (resolved: string) => !resolved.startsWith(INHERIT);
 const isAlias = (slug: string) => slug === INHERIT || slug === "auto";
 
 /** The models of one seat, `A -> B -> C`, in the order to try them. Skips the ones this machine does not have. */

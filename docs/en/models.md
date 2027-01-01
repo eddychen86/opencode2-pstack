@@ -40,6 +40,15 @@ Run `/pstack:setup-pstack`, or write `~/.config/opencode/opencode2-pstack.jsonc`
 
 The roles are `feature, refactoring`, `bug-fix`, `perf-issue`, `hillclimb`, `judgment and prose`, `arena runners`, `arena cross-judge pool`, `swarm workers`, and `interrogate reviewers`. A role you leave out uses pstack's default model when you have it, and the parent's model when you do not. One more role, `coordinator`, sets the model of [the coordinator](./coordinator.md). Without it, the coordinator keeps the session's model.
 
+## Which model a subagent gets
+
+The agent names the role of each subagent, and the plugin fills in the model and the effort from the preset. So the agent cannot copy them wrongly.
+
+- To use another model for one task, say so in your prompt, such as "use `openai/gpt-6.2-sol` at low effort for this one". The agent then marks the call, and the plugin keeps your choice.
+- In a role with a list, each subagent gets the next model of the list. The agent can also pick one from the list, such as a judge from another vendor.
+- When the agent names a model that is not the role's and does not mark it as your choice, the subagent does not start. The agent hears which model the role uses, and calls again.
+- With `"inherit-parent"`, or when the agent finds no role that fits, the plugin does not fill in a model.
+
 ## Choose a preset for this session
 
 `/pstack:preset` opens a menu, and `/pstack:preset cheap` switches directly. Neither calls a model.

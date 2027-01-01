@@ -10,7 +10,7 @@ Tools written `tools.<name>` run inside `execute` (Code Mode). The rest are dire
 
 | Cursor | OpenCode |
 | --- | --- |
-| `Task` | `subagent`, with `agent`, `description`, `prompt`, and optional `model`. |
+| `Task` | `subagent`, with `agent`, `description`, `prompt`, and `role`. `model` is only for the cases under Models. |
 | `AskQuestion` | `question`. `allow_multiple` is `multiple`. Subagents and unattended runs do not have it, so there make the choice yourself and report it. |
 | Open a todolist, or copy steps into the todolist tool | `todowrite` when the session has it. Otherwise keep the list in your reply and update it at each phase. |
 | Run another pstack skill (`/name` or "the **name** skill") | Call `skill` with `id: "pstack:<name>"`. Every skill of this plugin has that prefix, so `pstack:tdd` is pstack's, and a plain `tdd` is another skill that the user installed. pstack skills are hidden from the available list to save context, but every one loads by ID. If one fails, `read` `<pstack>/skills/<name>/SKILL.md`. |
@@ -43,7 +43,7 @@ Subagents always run in the background and report when they go idle. After you l
 
 Subagents nest two levels deep by default. At the limit `subagent` fails, so do the work in place and say so. The user can raise `experimental.subagent_depth` in `opencode.jsonc`.
 
-The `role` field of `subagent` names the role from `This session` that the subagent works in, and `none` when no role fits. Pass the role's model with it. The user's sidebar shows which roles are at work.
+The `role` field of `subagent` names the role from `This session` that the subagent works in, and `none` when no role fits. The plugin then starts the subagent on the role's model and effort, so leave `model` out. The user's sidebar shows which roles are at work.
 
 ### Worktrees
 
@@ -88,15 +88,23 @@ In a pstack session, the plugin checks a merge before it runs. `gh pr merge` goe
 
 | Cursor | OpenCode |
 | --- | --- |
-| `claude-<family>-<version>-<effort>[-fast]`, `gemini-*`, `grok-*`, or `gpt-*` slug | `model: "<provider>/<model>#<variant>"`. The effort is the variant. Take it from `This session`, and never pass the Cursor slug. |
+| `claude-<family>-<version>-<effort>[-fast]`, `gemini-*`, `grok-*`, or `gpt-*` slug | `model: "<provider>/<model>#<variant>"`. The effort is the variant. For a role, name the `role` and leave `model` out, and never pass the Cursor slug. |
 | `auto` or `inherit-parent` | Omit `model`. |
 | The `pstack-models.mdc` rule, `~/.cursor/rules/pstack-models.mdc` | The models file that `This session` names. |
 | A model's family or vendor | Read it from the model ID after the provider, up to its first hyphen: `openai/gpt-6.2-sol` is `gpt`. Two providers that serve the same family are one vendor. |
 | "Another vendor" when every model on this machine is one vendor | Use a different model of that vendor, and say the vendor check did not hold. |
 
+The models file decides, not you: with a `role`, the plugin fills in the model and the effort. Pass `model` only in these cases:
+
+- A role with several models, such as `arena runners`, starts one subagent per entry. Make one call per entry without `model`, and the plugin gives each call the next entry. To pick one entry, such as a judge of another vendor from `arena cross-judge pool`, pass exactly that entry as `model`.
+- The user names a model or an effort for a task, or a skill needs a model outside the role's list. Pass it as `model`, with `keepModel: true`.
+- No role fits. Then `role` is `none`, and `model` is optional.
+
+When the plugin stops a call because its model is not the role's, no work was done. Call again as the message says.
+
 A panel role whose entries all say `inherit-parent` still spawns one subagent per entry.
 
-A role that reads `A (if it fails: B, then C)` has backups. Pass only `A` to `subagent`. When calls to `A` fail, the plugin moves that same subagent to `B` and it goes on from where it was, so never spawn a replacement yourself. A `pstack moved subagent` note tells you which model took over. For a cross-vendor judge, check the vendor again against that model.
+A role that reads `A (if it fails: B, then C)` has backups. The subagent starts on `A`. When calls to `A` fail, the plugin moves that same subagent to `B` and it goes on from where it was, so never spawn a replacement yourself. A `pstack moved subagent` note tells you which model took over. For a cross-vendor judge, check the vendor again against that model.
 
 ## setup-pstack
 
