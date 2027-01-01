@@ -2,6 +2,12 @@
 
 Each version lists what it adds, changes, and fixes. **Breaking** marks a change that can need an edit on your side.
 
+## Unreleased
+
+### Added
+
+- A `pstack` box in the terminal's sidebar. It shows whether pstack is in use in the session, the preset, the model of each role, and each subagent with the model that it really uses, also after a move to a backup. Problems in the models file show there too. Click the preset to change it. [What each line says](https://github.com/eddychen86/opencode2-pstack/blob/main/docs/en/models.md#see-it-in-the-sidebar).
+
 ## 0.4.0-beta - 2027-01-01
 
 **This is a beta. Noodle mode still has to be tested, and it may not work for you.** Linear and Jira were only tested against simulated servers so far. Everything else below can be used without noodle mode, which stays off until you start it.

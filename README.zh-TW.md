@@ -71,7 +71,7 @@ npm install --omit=dev
 
 ### 模型與備援
 
-可以為每個角色指定模型和推理等級，存成多組 preset，再用 `/pstack:preset` 切換。模型呼叫失敗時，同一個 session 會換到備援模型繼續。[設定模型](./docs/zh-TW/models.md)。
+可以為每個角色指定模型和推理等級，存成多組 preset，再用 `/pstack:preset` 切換。模型呼叫失敗時，同一個 session 會換到備援模型繼續。側邊欄會顯示目前的 preset、各角色的模型，以及每個子代理實際使用的模型。[設定模型](./docs/zh-TW/models.md)。
 
 ### 合併關卡
 
