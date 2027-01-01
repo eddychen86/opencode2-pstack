@@ -35,5 +35,6 @@ test("accepts the root of a linked worktree, and nothing else", async () => {
   expect(worktreeProblem(pruned)).toContain("not a linked Git worktree");
   expect(worktreeProblem(plain)).toContain("not the root of a Git worktree");
   expect(worktreeProblem(join(root, "missing"))).toContain("not a folder");
+  expect(worktreeProblem(`${linked}. ${"Work only in this worktree. ".repeat(20)}`)).toContain("not a folder");
   expect(worktreeProblem("linked")).toContain("not an absolute path");
 });

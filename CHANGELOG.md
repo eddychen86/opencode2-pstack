@@ -2,6 +2,12 @@
 
 Each version lists what it adds, changes, and fixes. **Breaking** marks a change that can need an edit on your side.
 
+## Unreleased
+
+### Fixed
+
+- A `Worktree:` line that holds more than the path no longer fails with `ENAMETOOLONG`. The agent is told that the line holds only the path.
+
 ## 0.5.0-beta - 2027-01-01
 
 **This is a beta.** Two parts have not been tried against the real services yet:
