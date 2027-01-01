@@ -8,6 +8,7 @@ Each version lists what it adds, changes, and fixes. **Breaking** marks a change
 
 - Recordings of user interfaces. The verifier records a change to a user interface with Playwright. When it cannot, a screenshot or a log is enough, and `/pstack:evidence` and `/pstack:review` show why there is no recording. `gate.uiRecording: false` turns this off. Noodle mode still needs a recording.
 - Random UI testing with [Bombadil](https://github.com/antithesishq/bombadil), off by default. With `gate.bombadil: true`, the verifier also runs it for two minutes and reports what it found. A finding never stops a merge. [How both work](https://github.com/eddychen86/opencode2-pstack/blob/main/docs/en/merge-gate.md#user-interfaces).
+- Lint violations must not increase, off by default. With `gate.noNewLintViolations: true`, a change that adds violations, or turns a rule off without a reason, does not pass. One that weakens the rules needs `/pstack:approve`. [How it works](https://github.com/eddychen86/opencode2-pstack/blob/main/docs/en/merge-gate.md#lint-violations-must-not-increase).
 
 ## 0.4.0-beta - 2027-01-01
 

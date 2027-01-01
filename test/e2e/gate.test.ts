@@ -211,6 +211,27 @@ test("a missing recording and a finding of Bombadil are shown, and do not stop t
   expect(await shell(id, `gh pr merge ${number}`)).toStartWith("completed");
 }, 60_000);
 
+test("when lint violations must not increase, more of them stop a pass, and weaker rules need the user", async () => {
+  const { number, tree } = await openPullRequest();
+  const config = join(opencode.home, "config/opencode/opencode2-pstack.jsonc");
+  const lint = { command: "npm run lint", base: 2, head: 3, silenced: [] };
+  writeFileSync(config, '{ "gate": { "noNewLintViolations": true } }');
+  try {
+    const more = await submit(tree, number, { lint });
+    expect(more.result).toContain("from 2 to 3");
+    expect(JSON.stringify(await opencode.api("GET", `/api/experimental/session/${more.id}/instructions/entries`))).toContain("docs/lint.md");
+    expect((await submit(tree, number, { lint: { ...lint, head: 2, weakened: "It turns `no-eval` off." } })).result).toStartWith("completed");
+  } finally {
+    rmSync(config);
+  }
+  const id = await openPstack();
+  const stopped = await shell(id, `gh pr merge ${number}`);
+  expect(stopped).toContain("it weakens the lint rules: It turns `no-eval` off.");
+  expect(stopped).toContain(`/pstack:approve ${number}`);
+  await command(id, "evidence", String(number));
+  expect((await inbox(id)).at(-1)!).toContain("Lint violations: 2 before, 2 now");
+}, 60_000);
+
 test("new code needs a new verdict, and a rebase that changes nothing does not", async () => {
   const { number, tree } = await openPullRequest();
   const id = await openPstack();

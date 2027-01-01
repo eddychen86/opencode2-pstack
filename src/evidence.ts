@@ -12,7 +12,9 @@ const NEEDED = { ui: ["recording", "screenshot"], cli: ["terminal", "recording"]
 type Surface = keyof typeof NEEDED;
 const RESULTS = ["PASS", "PASS+NOTES", "FAIL"] as const;
 
-export type Submission = { pr: string; result: (typeof RESULTS)[number]; surface: Surface; report: string; /** What makes it need the user's approval. */ sensitive?: string; /** Why a user interface has no recording. */ noRecording?: string; /** What Bombadil found, or why it did not run. */ bombadil?: string; evidence: { type: EvidenceType; path: string }[] };
+/** Violations of the project's linter. `base` can be missing when the head has none. */
+type Lint = { command: string; base?: number; head: number; /** Rules that the change turns off without a reason. */ silenced: string[]; /** How the change weakens the rules. */ weakened?: string };
+export type Submission = { pr: string; result: (typeof RESULTS)[number]; surface: Surface; report: string; /** What makes it need the user's approval. */ sensitive?: string; /** Why a user interface has no recording. */ noRecording?: string; /** What Bombadil found, or why it did not run. */ bombadil?: string; lint?: Lint; /** Why the linter did not run. */ noLint?: string; evidence: { type: EvidenceType; path: string }[] };
 export type Verdict = Omit<Submission, "pr" | "evidence"> & {
   sha: string;
   patch: string;
@@ -35,6 +37,20 @@ export const SUBMISSION = {
     sensitive: { type: "string", description: "Only when the change alters how people sign in, what they are allowed to do, or how a payment is taken: one sentence on what. A price or a discount is not a payment. The user must then approve it, and nobody can take the mark back." },
     noRecording: { type: "string", minLength: 1, description: "Only for `ui` without a recording: one sentence on why there is none. The user sees it. Without a screenshot too, a log of what you ran instead is enough." },
     bombadil: { type: "string", minLength: 1, description: "Only when `This session` says that Bombadil is on: what it found and how to see it, or why it did not run. It does not decide the result." },
+    lint: {
+      type: "object",
+      description: "Only when `This session` says that lint violations must not increase: what the project's own linter counts, errors and warnings together.",
+      additionalProperties: false,
+      required: ["command", "head", "silenced"],
+      properties: {
+        command: { type: "string", minLength: 1, description: "The command that you ran on both commits." },
+        base: { type: "integer", minimum: 0, description: "Violations before the change. Needed unless the head has none." },
+        head: { type: "integer", minimum: 0, description: "Violations at the head commit." },
+        silenced: { type: "array", items: { type: "string" }, description: "Each comment in the change that turns a rule off without giving a reason, as `file:line`. Empty when there is none." },
+        weakened: { type: "string", minLength: 1, description: "Only when the change removes or loosens a rule, or leaves files out of the linter: one sentence on what. The user must then approve the merge." },
+      },
+    },
+    noLint: { type: "string", minLength: 1, description: "Only instead of `lint`: one sentence on why the linter did not run, such as that the project has none. The user sees it." },
     evidence: {
       type: "array",
       description: "Files that show it. A pass needs a recording or a screenshot for `ui`, a terminal log for `cli`, and test output for `other`. `bombadil` is for its output and traces, and is not enough for a pass. The output of a linter or a formatter alone is not evidence.",
@@ -69,6 +85,16 @@ export function missingAnswer({ result, surface, evidence, noRecording, bombadil
   if (result === "FAIL" || surface !== "ui") return;
   if (uiRecording && !noRecording && !evidence.some(({ type }) => type === "recording")) return "it has no recording. Add one, or say in `noRecording` why there is none";
   if (usesBombadil && !bombadil) return "`gate.bombadil` is on. Say in `bombadil` what it found, or why it did not run";
+}
+
+/** Why a pass does not count while lint violations must not increase, or undefined when it does. */
+export function lintProblem({ result, lint, noLint }: Submission): string | undefined {
+  if (result === "FAIL" || (!lint && noLint)) return;
+  if (!lint) return "`gate.noNewLintViolations` is on. Give the counts in `lint`, or say in `noLint` why the linter did not run";
+  const { base, head, silenced } = lint;
+  if (head && base === undefined) return "`lint.base` is missing, so nobody can tell whether the violations increased";
+  if (head > (base ?? head)) return `the change raises the lint violations from ${base} to ${head}, so it cannot pass. Record a FAIL that names the new ones`;
+  if (silenced.length) return `the change turns lint rules off without a reason (${silenced.join(", ")}), so it cannot pass. Record a FAIL that names them`;
 }
 
 /** Copies the evidence out of the worktree, so it outlives it. */

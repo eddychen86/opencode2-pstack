@@ -26,7 +26,8 @@
     "ciReruns": 1, // 每個 commit 的次數
     "uiDriver": "playwright", // 或 "browse"，使用 OpenCode Browse 擴充功能
     "uiRecording": true, // false 表示不要求錄影
-    "bombadil": false // true 表示再用 Bombadil 測試介面
+    "bombadil": false, // true 表示再用 Bombadil 測試介面
+    "noNewLintViolations": false // true 表示 lint 違規變多時不算通過
   }
 }
 ```
@@ -44,6 +45,15 @@
 - 沒找到問題，不代表沒有 bug。
 
 錄影和測試紀錄可能包含畫面內容。它們和其他證據一樣，只留在你的電腦上。
+
+## lint 違規不能變多
+
+預設關閉。把 `gate.noNewLintViolations` 設為 `true` 後，驗證代理會用專案自己的 linter，比較改動前後的程式碼。有以下情況就不算通過：
+
+- 錯誤加警告的總數比改動前多。
+- 改動中有註解關閉了某條規則，卻沒有寫原因。
+
+原有的違規不會擋下任何東西，所以違規很多的專案也能開啟。刪除或放寬規則的改動，需要你用 `/pstack:approve` 核准。專案沒有 linter 時不做檢查，`/pstack:evidence` 會註明。數量由驗證代理回報，再由 plugin 比較。新規則來自[自動防再犯](./repeated-mistakes.md)，不設數量目標，因為為了湊數而寫的規則只會增加干擾。
 
 ## 限制
 

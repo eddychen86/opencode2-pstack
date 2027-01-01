@@ -4,7 +4,7 @@ import { SENSITIVE } from "./boundaries.ts";
 import { durationOf, SOURCES, type SourceName } from "./tasks.ts";
 
 const MODES = ["block", "warn", "off"] as const;
-const CHOICES = { merge: MODES, onePrPerBug: MODES, uiDriver: ["playwright", "browse"], uiRecording: [true, false], bombadil: [true, false] } as const;
+const CHOICES = { merge: MODES, onePrPerBug: MODES, uiDriver: ["playwright", "browse"], uiRecording: [true, false], bombadil: [true, false], noNewLintViolations: [true, false] } as const;
 const PREVENTION = { afterBugFix: ["pr", "record", "off"], weeklyScan: [true, false] } as const;
 export type Prevention = { /** What happens after a bug fix passes. */ afterBugFix: "pr" | "record" | "off"; weeklyScan: boolean };
 /** Times are in milliseconds. */
@@ -14,7 +14,7 @@ export type Linear = { server?: string; /** The key, such as `ENG`. */ team?: st
 export type Jira = { server?: string; site?: string; /** The key, such as `SHOP`. */ project?: string; startStatus: string; doneStatus: string };
 export type Settings = { gate: Gate; prevention: Prevention; noodle: Noodle; problems: string[] };
 export type Mode = (typeof MODES)[number];
-export type Gate = { merge: Mode; onePrPerBug: Mode; uiDriver: "playwright" | "browse"; /** Asks for a recording of a user interface. A pass without one says why. */ uiRecording: boolean; /** Also runs Bombadil on a user interface. It only reports. */ bombadil: boolean; /** How often the checks of one commit may run again. */ ciReruns: number; sensitivePaths: string[] };
+export type Gate = { merge: Mode; onePrPerBug: Mode; uiDriver: "playwright" | "browse"; /** Asks for a recording of a user interface. A pass without one says why. */ uiRecording: boolean; /** Also runs Bombadil on a user interface. It only reports. */ bombadil: boolean; /** Refuses a pass when the change adds lint violations. */ noNewLintViolations: boolean; /** How often the checks of one commit may run again. */ ciReruns: number; sensitivePaths: string[] };
 /** Only the user's own file, with `isUser`, can take away a built-in path. */
 export type Layer = { name: string; text?: string; isUser?: boolean };
 
@@ -37,7 +37,7 @@ function addPaths(gate: Gate, value: unknown, isUser = false): string[] {
 
 /** Later layers win, and lists add up. A value that cannot be read is a problem, and leaves the setting as it was. */
 export function readSettings(layers: readonly Layer[]): Settings {
-  const gate: Gate = { merge: "block", onePrPerBug: "block", uiDriver: "playwright", uiRecording: true, bombadil: false, ciReruns: 1, sensitivePaths: [...SENSITIVE] };
+  const gate: Gate = { merge: "block", onePrPerBug: "block", uiDriver: "playwright", uiRecording: true, bombadil: false, noNewLintViolations: false, ciReruns: 1, sensitivePaths: [...SENSITIVE] };
   const prevention: Prevention = { afterBugFix: "pr", weeklyScan: false };
   const noodle: Noodle = { source: "todo", label: "pstack:ready", checkEvery: 10 * 60_000, maxParallel: 2, maxAwaitingApproval: 5, stopAfter: 8 * 3_600_000, linear: {}, jira: { startStatus: "In Progress", doneStatus: "Done" } };
   const problems: string[] = [];

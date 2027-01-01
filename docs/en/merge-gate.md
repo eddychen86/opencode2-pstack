@@ -26,7 +26,8 @@ Change it for all projects in `~/.config/opencode/opencode2-pstack.jsonc`, or fo
     "ciReruns": 1, // for each commit
     "uiDriver": "playwright", // or "browse", for the OpenCode Browse extension
     "uiRecording": true, // false asks for no recording
-    "bombadil": false // true also tests user interfaces with Bombadil
+    "bombadil": false, // true also tests user interfaces with Bombadil
+    "noNewLintViolations": false // true fails a change that adds lint violations
   }
 }
 ```
@@ -44,6 +45,15 @@ The built-in sensitive paths are those that contain `auth`, `login`, `session`, 
 - No finding does not mean that there is no bug.
 
 Recordings and traces can show what was on the screen. Like all evidence, they stay on your machine.
+
+## Lint violations must not increase
+
+This is off by default. Set `gate.noNewLintViolations` to `true`, and the verifier runs the project's own linter on the code before and after the change. The change does not pass when:
+
+- the linter counts more errors and warnings than before, or
+- a comment in the change turns a rule off without giving a reason.
+
+Old violations do not stop anything, so you can turn it on in a project that has many. A change that removes or loosens a rule needs your `/pstack:approve`. In a project without a linter nothing is checked, and `/pstack:evidence` says so. The verifier reports the counts, and the plugin compares them. New rules come from [repeated mistakes](./repeated-mistakes.md): there is no target for their number, because rules that are written to reach a number only add noise.
 
 ## Limits
 

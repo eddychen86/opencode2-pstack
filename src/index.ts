@@ -175,6 +175,7 @@ export default Plugin.define({
         `- The browser tool for checks is \`${checks.uiDriver}\`.`,
         ...(agent === VERIFIER && checks.uiRecording ? ["- Recordings of user interfaces are on."] : []),
         ...(agent === VERIFIER && checks.bombadil ? [`- Bombadil is on. For a web page or a full-screen terminal program, read \`${join(PACKAGE, "docs/bombadil.md")}\`, and follow it after your own checks.`] : []),
+        ...(agent === VERIFIER && checks.noNewLintViolations ? [`- Lint violations must not increase. Read \`${join(PACKAGE, "docs/lint.md")}\`, and follow it as part of the project's own checks.`] : []),
         "",
         await models(sessionID),
       ].join("\n");
