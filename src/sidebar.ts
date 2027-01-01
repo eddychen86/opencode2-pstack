@@ -3,7 +3,7 @@
 import type { Plugin } from "@opencode/plugin/tui";
 import { createElement, insert, type JSX, setProp } from "@opentui/solid";
 import { createSignal, onCleanup } from "solid-js";
-import { type Helper, helpersOf, modelLine, OWN_MODEL, seatLines } from "./lines.ts";
+import { type Helper, helpersOf, type Line, modelLine, seatLines } from "./lines.ts";
 import { STATUS, type Status } from "./status.ts";
 
 type Context = Parameters<Plugin.Definition["setup"]>[0];
@@ -71,18 +71,17 @@ export function showSidebar(context: Context, choosePreset: () => unknown) {
     const spinner = setInterval(() => isBusy && setFrame((now) => (now + 1) % FRAMES.length), FRAME_TIME);
     onCleanup(() => clearInterval(spinner));
 
-    /** The model in the color of its role or agent, and the rest of the line in gray. */
-    const modelRow = (color: Color, text: string) => {
-      const [model, ...rest] = text === OWN_MODEL || text.startsWith(`${OWN_MODEL} `) ? ["", text] : text.split(" ");
-      const gray = rest.length ? line(context.theme.text.muted, rest.join(" ")) : undefined;
-      return row({ justifyContent: "flex-start", paddingLeft: 2 }, model ? line(color, model, { flexShrink: 1 }) : undefined, gray);
+    /** The model with its effort at the right edge, and its backups on the next line. */
+    const modelRows = ({ model, effort, backups }: Line) => {
+      const { muted } = context.theme.text;
+      return [row({ paddingLeft: 2 }, line(muted, model, { flexShrink: 1 }), line(muted, effort)), ...(backups ? [line(muted, backups, { marginLeft: 2 })] : [])];
     };
 
     const roles = ({ roles }: Status) => {
       const colors = colorsOf(context.theme);
       return roles.flatMap(({ role, seats }, index) => {
         const color = colors[index % colors.length] ?? context.theme.text.base;
-        return [line(color, role), ...seatLines(seats).map((text) => modelRow(color, text))];
+        return [line(color, role), ...seatLines(seats).flatMap(modelRows)];
       });
     };
 
@@ -94,7 +93,7 @@ export function showSidebar(context: Context, choosePreset: () => unknown) {
       return box(
         { onMouseUp: () => ui.router.navigate({ type: "session", sessionID: id }) },
         row({ justifyContent: "flex-start" }, line(success.base, isRunning ? () => FRAMES[frame()] : "✓"), line(color, agent, { flexShrink: 1 })),
-        modelRow(color, model ? modelLine(model) : OWN_MODEL),
+        ...modelRows(modelLine(model)),
       );
     };
 
@@ -132,7 +131,7 @@ export function showSidebar(context: Context, choosePreset: () => unknown) {
       );
     };
     // One function for all rows: `insert` gives a function the whole parent, so a second one would lose rows when it runs again.
-    return box({ border: true, borderStyle: "single", borderColor: context.theme.hue.interactive[200], paddingLeft: 1, paddingRight: 1 }, () => [header(), ...(view.open ? body() : [])]);
+    return box({}, () => [header(), ...(view.open ? body() : [])]);
   }
 
   ui.slot({ append: "sidebar.content", render: ({ sessionID }) => render(sessionID) });

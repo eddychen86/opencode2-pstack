@@ -62,7 +62,7 @@
 | `Mode` | 只在 session 是 coordinator，或專案正在執行 noodle 模式時顯示 |
 | `!` | 模型設定檔的問題，例如你沒有的模型或推理等級 |
 | `Subagents` | 執行中（有轉動的動畫）和最近完成的五個（`✓`）子代理，以及各自的 session 目前使用的模型。換到備援後，顯示的就是備援模型。點一下可以打開 |
-| `Role models` | 每個角色的模型、推理等級和備援數量。`session's model` 表示沿用啟動子代理的 session 的模型 |
+| `Role models` | 每個角色的模型，最右邊是推理等級，下一行是備援數量。`session's model` 表示沿用啟動子代理的 session 的模型 |
 
 點標題可以收合。終端機太窄時，以及在子代理的 session 中，OpenCode 不會顯示側邊欄。
 

@@ -5,25 +5,26 @@ type Model = { readonly providerID: string; readonly id: string; readonly varian
 type Session = { readonly id: string; readonly agent?: string; readonly model?: Model; readonly time: { readonly created: number } };
 export type Helper = { id: string; agent: string; model?: string; isRunning: boolean };
 
-/** A seat without a model of its own. */
-export const OWN_MODEL = "session's model";
 /** Finished subagents stay visible, so that a short one can still be checked. */
 const FINISHED = 5;
 
-/** `anthropic/claude-opus-5-5#high` as `claude-opus-5-5 high`. */
-export const modelLine = (ref: string) => ref.slice(ref.indexOf("/") + 1).replace("#", " ");
+export type Line = { model: string; effort: string; backups: string };
 
-/** The first model of a seat, and how many backups it has. */
-export function seatLine([first, ...backups]: Seat): string {
-  const name = first.includes("/") ? modelLine(first) : OWN_MODEL;
-  return backups.length ? `${name} +${backups.length} backup${backups.length > 1 ? "s" : ""}` : name;
+/** `anthropic/claude-opus-5-5#high` as the model `claude-opus-5-5` and the effort `high`. Without a model, or with an alias, it is the session's. */
+export function modelLine(ref = ""): Line {
+  const [model, effort = ""] = ref.includes("/") ? ref.slice(ref.indexOf("/") + 1).split("#") : ["session's model"];
+  return { model, effort, backups: "" };
 }
 
 /** One line per seat, and one for all seats that are the same. */
-export function seatLines(seats: readonly Seat[]): string[] {
-  const counts = new Map<string, number>();
-  for (const seat of seats) counts.set(seatLine(seat), (counts.get(seatLine(seat)) ?? 0) + 1);
-  return [...counts].map(([line, count]) => (count > 1 ? `${line} ×${count}` : line));
+export function seatLines(seats: readonly Seat[]): Line[] {
+  const groups = new Map<string, { line: Line; count: number }>();
+  for (const [first, ...rest] of seats) {
+    const line = { ...modelLine(first), backups: rest.length ? `+${rest.length} backup${rest.length > 1 ? "s" : ""}` : "" };
+    const key = JSON.stringify(line);
+    groups.set(key, { line, count: (groups.get(key)?.count ?? 0) + 1 });
+  }
+  return [...groups.values()].map(({ line, count }) => (count > 1 ? { ...line, model: `${line.model} ×${count}` } : line));
 }
 
 /** The subagents below `sessionID`, each with the model that its session is on now: the running ones, then the last finished ones. */

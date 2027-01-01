@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import { helpersOf, seatLines } from "../../src/lines.ts";
 
 test("a role shows its models without the provider, its backups, and equal seats once", () => {
-  expect(seatLines([["a/opus#high", "b/sol"], ["openrouter/x/y"]])).toEqual(["opus high +1 backup", "x/y"]);
-  expect(seatLines([["inherit-parent"], ["inherit-parent (opus is not available here)"], ["a/opus"]])).toEqual(["session's model ×2", "opus"]);
+  expect(seatLines([["a/opus#high", "b/sol"], ["openrouter/x/y"]])).toEqual([{ model: "opus", effort: "high", backups: "+1 backup" }, { model: "x/y", effort: "", backups: "" }]);
+  expect(seatLines([["inherit-parent"], ["inherit-parent (opus is not available here)"], ["a/opus"]]).map(({ model }) => model)).toEqual(["session's model ×2", "opus"]);
 });
 
 test("subagents show the model they are on: the running ones first, then the last finished ones", () => {

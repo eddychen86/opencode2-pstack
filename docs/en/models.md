@@ -62,7 +62,7 @@ In the terminal, the sidebar of a session has a `pstack` box. Each role has its 
 | `Mode` | Shown only for a coordinator, or while noodle mode runs in the project |
 | `!` | A problem in the models file, such as a model or variant that you do not have |
 | `Subagents` | The running ones, with a moving spinner, and the last five finished ones (`✓`), each with the model that its session is on now. After a move to a backup, that is the backup. Click one to open it |
-| `Role models` | The model and effort of each role, and how many backups it has. `session's model` means the model of the session that starts the subagent |
+| `Role models` | The model of each role, its effort at the right edge, and on the next line how many backups it has. `session's model` means the model of the session that starts the subagent |
 
 Click the title to fold the box. OpenCode hides the sidebar in a narrow terminal, and in the session of a subagent.
 
