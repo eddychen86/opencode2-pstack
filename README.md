@@ -75,7 +75,7 @@ Choose a model and an effort for each role, in presets that you switch with `/ps
 
 ### Merge gate
 
-In a pstack session, an agent can merge a pull request only after another agent has verified it, with evidence. Changes to sensitive files also need your approval. [How the gate works, and its settings](./docs/en/merge-gate.md).
+In a pstack session, an agent can merge a pull request only after another agent has verified it, with evidence. Changes to sensitive files also need your approval. Changes to a user interface come with a recording where that is possible, and you can turn on random UI testing with Bombadil. [How the gate works, and its settings](./docs/en/merge-gate.md).
 
 ### Repeated mistakes
 

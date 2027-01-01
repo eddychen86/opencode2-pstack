@@ -161,7 +161,8 @@ export default Plugin.define({
 
     async function activate(sessionID: string) {
       // A subagent keeps the preset it started on, so its backups still match its model when the parent switches.
-      const { parentID } = await ctx.session.get({ sessionID });
+      const { parentID, agent } = await ctx.session.get({ sessionID });
+      const checks = await gate.checks(sessionID);
       const preset = parentID ? (await readModels(sessionID)).preset : undefined;
       if (preset && !(await ctx.storage.get(presetKey(sessionID)))) await ctx.storage.set(presetKey(sessionID), preset);
       const session = [
@@ -171,7 +172,9 @@ export default Plugin.define({
         `- This session's ID is \`${sessionID}\`.`,
         `- The models file is \`${MODELS_FILE}\`.`,
         `- The run's decision log is \`${await logOf(sessionID)}\`.`,
-        `- The browser tool for checks is \`${await gate.driver(sessionID)}\`.`,
+        `- The browser tool for checks is \`${checks.uiDriver}\`.`,
+        ...(agent === VERIFIER && checks.uiRecording ? ["- Recordings of user interfaces are on."] : []),
+        ...(agent === VERIFIER && checks.bombadil ? [`- Bombadil is on. For a web page or a full-screen terminal program, read \`${join(PACKAGE, "docs/bombadil.md")}\`, and follow it after your own checks.`] : []),
         "",
         await models(sessionID),
       ].join("\n");

@@ -2,6 +2,13 @@
 
 Each version lists what it adds, changes, and fixes. **Breaking** marks a change that can need an edit on your side.
 
+## Unreleased
+
+### Added
+
+- Recordings of user interfaces. The verifier records a change to a user interface with Playwright. When it cannot, a screenshot or a log is enough, and `/pstack:evidence` and `/pstack:review` show why there is no recording. `gate.uiRecording: false` turns this off. Noodle mode still needs a recording.
+- Random UI testing with [Bombadil](https://github.com/antithesishq/bombadil), off by default. With `gate.bombadil: true`, the verifier also runs it for two minutes and reports what it found. A finding never stops a merge. [How both work](https://github.com/eddychen86/opencode2-pstack/blob/main/docs/en/merge-gate.md#user-interfaces).
+
 ## 0.4.0-beta - 2027-01-01
 
 **This is a beta. Noodle mode still has to be tested, and it may not work for you.** Linear and Jira were only tested against simulated servers so far. Everything else below can be used without noodle mode, which stays off until you start it.

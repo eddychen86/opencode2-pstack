@@ -75,7 +75,7 @@ npm install --omit=dev
 
 ### 合併關卡
 
-在使用 pstack 的 session 中，PR 要先經過另一個代理驗證並附上證據，代理才能合併。改到敏感檔案時，還需要你核准。[運作方式與設定](./docs/zh-TW/merge-gate.md)。
+在使用 pstack 的 session 中，PR 要先經過另一個代理驗證並附上證據，代理才能合併。改到敏感檔案時，還需要你核准。改到使用者介面時會盡量附上錄影，也可以自行開啟 Bombadil 隨機測試介面。[運作方式與設定](./docs/zh-TW/merge-gate.md)。
 
 ### 自動防再犯
 

@@ -172,6 +172,45 @@ test("a verdict needs real evidence, of the right type, on the commit that would
   expect(await refused({})).toContain("tracked files differ");
 }, 60_000);
 
+test("a missing recording and a finding of Bombadil are shown, and do not stop the merge", async () => {
+  const { number, tree } = await openPullRequest();
+  const shot = join(opencode.home, "shot.png");
+  writeFileSync(shot, "png");
+  const ui = { surface: "ui", evidence: [{ type: "screenshot", path: shot }] };
+  const first = await submit(tree, number, ui);
+  expect(first.result).toContain("say in `noRecording` why");
+  // Without a browser there is no screenshot either.
+  const log = join(opencode.home, "run.log");
+  writeFileSync(log, "1 pass");
+  const bare = { surface: "ui", evidence: [{ type: "terminal", path: log }] };
+  expect((await submit(tree, number, bare)).result).toContain("needs evidence of the type `recording` or `screenshot`");
+  expect((await submit(tree, number, { ...bare, noRecording: "No browser here." })).result).toStartWith("completed");
+  const instructions = async (id: string) => JSON.stringify(await opencode.api("GET", `/api/experimental/session/${id}/instructions/entries`));
+  expect(await instructions(first.id)).toContain("Recordings of user interfaces are on");
+  expect(await instructions(first.id)).not.toContain("Bombadil is on");
+
+  const config = join(opencode.home, "config/opencode/opencode2-pstack.jsonc");
+  writeFileSync(config, '{ "gate": { "uiRecording": false, "bombadil": true } }');
+  try {
+    const second = await submit(tree, number, ui);
+    expect(second.result).toContain("`gate.bombadil` is on");
+    expect(await instructions(second.id)).toContain("docs/bombadil.md");
+    expect(await instructions(second.id)).not.toContain("Recordings of user interfaces are on");
+    expect((await submit(tree, number, { ...ui, result: "PASS+NOTES", noRecording: "No browser here.", bombadil: "noUncaughtExceptions broke." })).result).toStartWith("completed");
+  } finally {
+    rmSync(config);
+  }
+  const id = await openPstack();
+  expect(await instructions(id)).not.toContain("Recordings of user interfaces are on");
+  for (const name of ["evidence", "review"]) {
+    await command(id, name, name === "evidence" ? String(number) : "");
+    const shown = (await inbox(id)).at(-1)!;
+    expect(shown).toContain("No recording: No browser here.");
+    expect(shown).toContain("Bombadil: noUncaughtExceptions broke.");
+  }
+  expect(await shell(id, `gh pr merge ${number}`)).toStartWith("completed");
+}, 60_000);
+
 test("new code needs a new verdict, and a rebase that changes nothing does not", async () => {
   const { number, tree } = await openPullRequest();
   const id = await openPstack();

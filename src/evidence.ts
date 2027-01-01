@@ -3,15 +3,16 @@ import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import type { Change } from "./github.ts";
+import type { Gate } from "./settings.ts";
 
-const TYPES = { recording: ["webm", "mp4", "mov", "gif"], screenshot: ["png", "jpg", "jpeg", "webp", "gif"], terminal: undefined, "test-output": undefined } as const;
+const TYPES = { recording: ["webm", "mp4", "mov", "gif"], screenshot: ["png", "jpg", "jpeg", "webp", "gif"], terminal: undefined, "test-output": undefined, bombadil: undefined } as const;
 type EvidenceType = keyof typeof TYPES;
 /** The evidence that a pass needs, by what the change touches. One of the types is enough. */
 const NEEDED = { ui: ["recording", "screenshot"], cli: ["terminal", "recording"], other: ["test-output"] } as const satisfies Record<string, readonly EvidenceType[]>;
 type Surface = keyof typeof NEEDED;
 const RESULTS = ["PASS", "PASS+NOTES", "FAIL"] as const;
 
-export type Submission = { pr: string; result: (typeof RESULTS)[number]; surface: Surface; report: string; /** What makes it need the user's approval. */ sensitive?: string; evidence: { type: EvidenceType; path: string }[] };
+export type Submission = { pr: string; result: (typeof RESULTS)[number]; surface: Surface; report: string; /** What makes it need the user's approval. */ sensitive?: string; /** Why a user interface has no recording. */ noRecording?: string; /** What Bombadil found, or why it did not run. */ bombadil?: string; evidence: { type: EvidenceType; path: string }[] };
 export type Verdict = Omit<Submission, "pr" | "evidence"> & {
   sha: string;
   patch: string;
@@ -29,12 +30,14 @@ export const SUBMISSION = {
   properties: {
     pr: { type: "string", description: "The pull request's number or URL, or the `branch:<name>` that your brief gives." },
     result: { type: "string", enum: [...RESULTS] },
-    surface: { type: "string", enum: Object.keys(NEEDED), description: "What the change touches. `ui` when any screen changes, `cli` for a command line, `other` for the rest." },
+    surface: { type: "string", enum: Object.keys(NEEDED), description: "What the change touches, not how you checked it. `ui` when any screen changes, also when you could not open it, `cli` for a command line, `other` for the rest." },
     report: { type: "string", minLength: 1, description: "What you ran, and what you saw. For FAIL, how to see the failure." },
     sensitive: { type: "string", description: "Only when the change alters how people sign in, what they are allowed to do, or how a payment is taken: one sentence on what. A price or a discount is not a payment. The user must then approve it, and nobody can take the mark back." },
+    noRecording: { type: "string", minLength: 1, description: "Only for `ui` without a recording: one sentence on why there is none. The user sees it. Without a screenshot too, a log of what you ran instead is enough." },
+    bombadil: { type: "string", minLength: 1, description: "Only when `This session` says that Bombadil is on: what it found and how to see it, or why it did not run. It does not decide the result." },
     evidence: {
       type: "array",
-      description: "Files that show it. A pass needs a recording or a screenshot for `ui`, a terminal log for `cli`, and test output for `other`. The output of a linter or a formatter alone is not evidence.",
+      description: "Files that show it. A pass needs a recording or a screenshot for `ui`, a terminal log for `cli`, and test output for `other`. `bombadil` is for its output and traces, and is not enough for a pass. The output of a linter or a formatter alone is not evidence.",
       items: {
         type: "object",
         additionalProperties: false,
@@ -48,9 +51,8 @@ export const SUBMISSION = {
 export const isPass = ({ result }: Pick<Verdict, "result">) => result !== "FAIL";
 const hash = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
 
-/** Why this submission does not count, or undefined when it does. */
-/** With `needsRecording`, a screenshot is not enough for a user interface. */
-export function submissionProblem({ result, surface, evidence }: Submission, needsRecording = false): string | undefined {
+/** Why this submission does not count, or undefined when it does. With `needsRecording`, only a recording is enough for a user interface. Otherwise a reason for having none lets a log stand in, as on a computer without a browser. */
+export function submissionProblem({ result, surface, evidence, noRecording }: Submission, needsRecording = false): string | undefined {
   for (const { type, path } of evidence) {
     const file = isAbsolute(path) ? statSync(path, { throwIfNoEntry: false }) : undefined;
     if (!file?.isFile()) return `\`${path}\` is not the absolute path of a file`;
@@ -58,8 +60,15 @@ export function submissionProblem({ result, surface, evidence }: Submission, nee
     const endings: readonly string[] | undefined = TYPES[type];
     if (endings && !endings.includes(path.split(".").at(-1)!.toLowerCase())) return `\`${path}\` is not a ${type}. Use one of these file types: ${endings.join(", ")}`;
   }
-  const needed: readonly EvidenceType[] = needsRecording && surface === "ui" ? ["recording"] : NEEDED[surface];
+  const needed: readonly EvidenceType[] = needsRecording && surface === "ui" ? ["recording"] : surface === "ui" && noRecording ? [...NEEDED.ui, "terminal", "test-output"] : NEEDED[surface];
   if (result !== "FAIL" && !evidence.some(({ type }) => needed.includes(type))) return `a pass on \`${surface}\` needs evidence of the type ${needed.map((type) => `\`${type}\``).join(" or ")}`;
+}
+
+/** What a pass on a user interface still has to say about the checks that are on. An answer is enough, so a missing tool never stops a pass. */
+export function missingAnswer({ result, surface, evidence, noRecording, bombadil }: Submission, { uiRecording, bombadil: usesBombadil }: Pick<Gate, "uiRecording" | "bombadil">): string | undefined {
+  if (result === "FAIL" || surface !== "ui") return;
+  if (uiRecording && !noRecording && !evidence.some(({ type }) => type === "recording")) return "it has no recording. Add one, or say in `noRecording` why there is none";
+  if (usesBombadil && !bombadil) return "`gate.bombadil` is on. Say in `bombadil` what it found, or why it did not run";
 }
 
 /** Copies the evidence out of the worktree, so it outlives it. */

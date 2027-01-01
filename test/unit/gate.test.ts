@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { SENSITIVE } from "../../src/boundaries.ts";
-import { currentVerdict, type Verdict } from "../../src/evidence.ts";
+import { currentVerdict, missingAnswer, type Submission, type Verdict } from "../../src/evidence.ts";
 import { pullRequestOf } from "../../src/gate.ts";
 import { checksProblem, patchOf, repoOf } from "../../src/github.ts";
 import { hasOnlySettings } from "../../src/presets.ts";
@@ -8,7 +8,7 @@ import { readSettings } from "../../src/settings.ts";
 
 test("the project's settings win over the user's, value by value", () => {
   const read = (...texts: (string | undefined)[]) => readSettings(texts.map((text, index) => ({ name: `file${index}`, text })));
-  expect(read(undefined, undefined).gate).toEqual({ merge: "block", onePrPerBug: "block", uiDriver: "playwright", ciReruns: 1, sensitivePaths: [...SENSITIVE] });
+  expect(read(undefined, undefined).gate).toEqual({ merge: "block", onePrPerBug: "block", uiDriver: "playwright", uiRecording: true, bombadil: false, ciReruns: 1, sensitivePaths: [...SENSITIVE] });
   expect(read('{ "gate": { "merge": "off", "uiDriver": "browse" } }', '{ "gate": { "merge": "warn" }, } // ok').gate).toMatchObject({ merge: "warn", uiDriver: "browse" });
 });
 
@@ -68,6 +68,18 @@ test("reads the pull request from a brief and from its address", () => {
   expect(pullRequestOf("See PR: 12")).toBeUndefined();
   expect(repoOf("https://github.com/o/r/pull/12")).toBe("o/r");
   expect(repoOf("https://git.example.com/o/r/pull/12")).toBe("git.example.com/o/r");
+});
+
+test("a pass on a user interface answers for the checks that are on, and nothing else has to", () => {
+  const missing = (values: Partial<Submission>, uiRecording = true, bombadil = false) =>
+    missingAnswer({ pr: "1", result: "PASS", surface: "ui", report: "x", evidence: [{ type: "screenshot", path: "/a.png" }], ...values }, { uiRecording, bombadil });
+  expect(missing({})).toContain("`noRecording`");
+  expect(missing({}, false)).toBeUndefined();
+  expect(missing({ noRecording: "No browser here." })).toBeUndefined();
+  expect(missing({ evidence: [{ type: "recording", path: "/a.webm" }] })).toBeUndefined();
+  for (const values of [{ result: "FAIL" }, { surface: "cli" }, { surface: "other" }] as const) expect(missing(values, true, true)).toBeUndefined();
+  expect(missing({}, false, true)).toContain("`gate.bombadil` is on");
+  expect(missing({ bombadil: "It did not run: no Chrome." }, false, true)).toBeUndefined();
 });
 
 test("the newest verdict on the same content counts", () => {

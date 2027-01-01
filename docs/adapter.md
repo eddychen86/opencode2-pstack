@@ -70,6 +70,7 @@ In a pstack session, the plugin checks a merge before it runs. `gh pr merge` goe
 - Failed checks stop a merge. Run them again at most once, and only when the failure does not come from the change. After that, leave the PR to the user with the reason.
 - One bug gets one PR. Name the issue in the body of a `fix:` PR, as in `Fixes #12`. When the plugin says that a PR for the issue is open, go on in that one.
 - `/pstack:review` shows the user everything that waits for them.
+- The verifier records user interfaces by itself. `gate.uiRecording` and `gate.bombadil` in the settings belong to the user, so suggest a change and do not make it.
 - `/pstack:evidence <PR>` shows the user the state, the verdict, and the evidence.
 
 ## Repeated mistakes

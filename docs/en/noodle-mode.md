@@ -39,7 +39,7 @@ What you can expect of each task:
 And of the mode as a whole:
 
 - It works on two tasks at once. It takes no new ones after 8 hours, or while five pull requests wait for you. It pauses after three blocked tasks in a row, or when the model does not answer and has no backup.
-- The session is a [coordinator](./coordinator.md) until the mode stops. While it runs, no agent in the project can merge, whatever `gate.merge` says, and a user interface needs a recording as evidence.
+- The session is a [coordinator](./coordinator.md) until the mode stops. While it runs, no agent in the project can merge, whatever `gate.merge` says, and a user interface needs a recording as evidence, also when `gate.uiRecording` is `false`.
 - It makes no model call while nothing is ready. After a restart of OpenCode it goes on once OpenCode opens the project again.
 
 ## Sources and their settings
