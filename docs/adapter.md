@@ -43,7 +43,7 @@ Subagents always run in the background and report when they go idle. After you l
 
 Subagents nest two levels deep by default. At the limit `subagent` fails, so do the work in place and say so. The user can raise `experimental.subagent_depth` in `opencode.jsonc`.
 
-Each brief for a role from `This session` has the line `Role: <role>`, such as `Role: bug-fix`, on a line of its own, with the name as the list spells it. The user's sidebar shows with it which roles are at work. Leave the line out when no role fits.
+The `role` field of `subagent` names the role from `This session` that the subagent works in, and `none` when no role fits. Pass the role's model with it. The user's sidebar shows which roles are at work.
 
 ### Worktrees
 

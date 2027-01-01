@@ -63,7 +63,7 @@ In the terminal, the sidebar of a session has a `pstack` box. Each role has its 
 | `!` | A problem in the models file, such as a model or variant that you do not have |
 | `Roles` | Every role of the preset by name. While subagents work in a role, its tasks stand below it: what each one does, and the model and effort that it uses now. After a move to a backup, that is the backup. `+1 backup` counts the backups that are left. Click a task to open its session |
 
-The box knows the role from the `Role:` line that the agent writes into each brief. Without that line, it takes the only role that starts on the same model. When there is no such role, the task stands under the name of its agent, after the roles.
+In a pstack session, the agent names the role in each `subagent` call, and the box takes it from there. When a call names none, it takes the only role that starts on the same model. When there is no such role, the task stands under the name of its agent, after the roles.
 
 Click the title to fold the box. OpenCode hides the sidebar in a narrow terminal, and in the session of a subagent.
 

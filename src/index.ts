@@ -16,7 +16,7 @@ import { createPrevention } from "./prevention.ts";
 import { type AvailableModel, COORDINATOR_ROLE, FALLBACK, findProblems, parseRoles, resolveChain } from "./models.ts";
 import { choosePreset, type Config, hasOnlySettings, parseConfig } from "./presets.ts";
 import { loadedSkills, resumeNote } from "./resume.ts";
-import { roleOf, roleOfModel } from "./role.ts";
+import { NO_ROLE, roleOf, roleOfCall, roleOfModel, withRole } from "./role.ts";
 import { createStart } from "./start.ts";
 import { type Question, STATUS, type Status } from "./status.ts";
 import { parseCommand, TODO_FILE } from "./tasks.ts";
@@ -136,7 +136,7 @@ export default Plugin.define({
           ? `They come from \`${OLD_MODELS_FILE}\`, the models file of an earlier version. It counts until the models file exists.`
           : "The user has not run `/pstack:setup-pstack`, so these are the skill defaults.";
       const report = problems.length ? `\n\nTell the user about these problems in the models file:\n\n${problems.map((problem) => `- ${problem}`).join("\n")}` : "";
-      return `Role models. ${origin} Put \`Role: <role>\` on a line of its own in the brief of every subagent that you start for one of them.\n\n${lines.join("\n")}${report}`;
+      return `Role models. ${origin}\n\n${lines.join("\n")}${report}`;
     }
 
     /** The session that the user talks to. */
@@ -318,6 +318,8 @@ export default Plugin.define({
       if ([VERIFIER, COORDINATOR, SCOUT].includes(agent)) for (const name of WRITE_TOOLS) delete tools[name];
       if (agent !== COORDINATOR && (await rootOf(sessionID)).agent !== COORDINATOR) delete tools[LOG];
       if (agent !== SCOUT && !(await recordsMistakes(sessionID))) delete tools[MISTAKE];
+      // A field is harder to forget than a line in the brief. `execute.before` copies it into the brief.
+      if (tools.subagent && (await active(sessionID))) tools.subagent.input = withRole(tools.subagent.input, await roleNames(sessionID));
     });
 
     const commands: CommandDefinition[] = skills.map((skill) => ({
@@ -574,6 +576,11 @@ export default Plugin.define({
       if ((await where()) !== target) throw new Error(`pstack did not start the subagent: OpenCode did not move it to \`${path}\`.`);
     }
 
+    const roleNames = async (sessionID: string) => {
+      const { chosen } = await readModels(sessionID);
+      return [...new Set([...defaults.keys(), ...chosen.keys()])].filter((role) => role !== FALLBACK && role !== COORDINATOR_ROLE);
+    };
+
     /** Keeps the role of a subagent for the sidebar: the one in its brief, else the only one that starts on its model. */
     async function findRole(sessionID: string, brief: string) {
       const { parentID, model } = await ctx.session.get({ sessionID });
@@ -670,6 +677,8 @@ export default Plugin.define({
         if (typeof agent === "string" && AGENTS.includes(PREFIX + agent) && !(await ctx.agent.list()).data.some((item) => item.id === agent)) {
           event.input = { ...(event.input as object), agent: PREFIX + agent };
         }
+        const role = roleOfCall(await ctx.session.context({ sessionID }), event.id);
+        if (role && role !== NO_ROLE) event.input = { ...(event.input as object), prompt: `Role: ${role}\n${prompt}` };
         const worktree = typeof prompt === "string" && worktreeOf(prompt);
         const problem = worktree && worktreeProblem(worktree);
         const { agent: chosen, sessionID: resumed } = event.input as { agent?: string; sessionID?: string };
