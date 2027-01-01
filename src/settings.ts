@@ -1,14 +1,17 @@
 // Reads the `gate`, `prevention`, and `noodle` settings. The user's file and the project's file have the same shape, and the project's values win.
 import { type ParseError, parse, printParseErrorCode } from "jsonc-parser";
 import { SENSITIVE } from "./boundaries.ts";
-import { durationOf } from "./tasks.ts";
+import { durationOf, SOURCES, type SourceName } from "./tasks.ts";
 
 const MODES = ["block", "warn", "off"] as const;
 const CHOICES = { merge: MODES, onePrPerBug: MODES, uiDriver: ["playwright", "browse"] } as const;
 const PREVENTION = { afterBugFix: ["pr", "record", "off"], weeklyScan: [true, false] } as const;
 export type Prevention = { /** What happens after a bug fix passes. */ afterBugFix: "pr" | "record" | "off"; weeklyScan: boolean };
 /** Times are in milliseconds. */
-export type Noodle = { source: "todo" | "github" | "auto"; label: string; checkEvery: number; maxParallel: number; maxAwaitingApproval: number; stopAfter: number };
+export type Noodle = { source: SourceName | "auto"; label: string; checkEvery: number; maxParallel: number; maxAwaitingApproval: number; stopAfter: number; linear: Linear; jira: Jira };
+/** `server` is the name of the MCP server in OpenCode. Without it, the name of the service finds it. */
+export type Linear = { server?: string; /** The key, such as `ENG`. */ team?: string; project?: string };
+export type Jira = { server?: string; site?: string; /** The key, such as `SHOP`. */ project?: string; startStatus: string; doneStatus: string };
 export type Settings = { gate: Gate; prevention: Prevention; noodle: Noodle; problems: string[] };
 export type Mode = (typeof MODES)[number];
 export type Gate = { merge: Mode; onePrPerBug: Mode; uiDriver: "playwright" | "browse"; /** How often the checks of one commit may run again. */ ciReruns: number; sensitivePaths: string[] };
@@ -36,7 +39,7 @@ function addPaths(gate: Gate, value: unknown, isUser = false): string[] {
 export function readSettings(layers: readonly Layer[]): Settings {
   const gate: Gate = { merge: "block", onePrPerBug: "block", uiDriver: "playwright", ciReruns: 1, sensitivePaths: [...SENSITIVE] };
   const prevention: Prevention = { afterBugFix: "pr", weeklyScan: false };
-  const noodle: Noodle = { source: "todo", label: "pstack:ready", checkEvery: 10 * 60_000, maxParallel: 2, maxAwaitingApproval: 5, stopAfter: 8 * 3_600_000 };
+  const noodle: Noodle = { source: "todo", label: "pstack:ready", checkEvery: 10 * 60_000, maxParallel: 2, maxAwaitingApproval: 5, stopAfter: 8 * 3_600_000, linear: {}, jira: { startStatus: "In Progress", doneStatus: "Done" } };
   const problems: string[] = [];
   /** The settings under this name, and a problem when they are not an object. */
   const groupIn = (root: Record<string, unknown>, group: string, name: string) => {
@@ -61,8 +64,16 @@ export function readSettings(layers: readonly Layer[]): Settings {
     for (const [key, value] of groupIn(root, "prevention", name)) choose(prevention, "prevention", PREVENTION, key, value, name);
     for (const [key, value] of groupIn(root, "noodle", name)) {
       const shown = `${name}: \`noodle.${key}\` is ${JSON.stringify(value)}, not`;
-      if (key === "source" || !Object.hasOwn(noodle, key)) choose(noodle, "noodle", { source: ["todo", "github", "auto"] }, key, value, name);
-      else if (key === "label") typeof value === "string" && value.trim() ? (noodle.label = value) : problems.push(`${shown} the name of a label.`);
+      if (key === "source" || !Object.hasOwn(noodle, key)) choose(noodle, "noodle", { source: [...SOURCES, "auto"] }, key, value, name);
+      else if (key === "linear" || key === "jira") {
+        for (const [part, text] of groupIn({ [`noodle.${key}`]: value }, `noodle.${key}`, name)) {
+          const known = key === "linear" ? ["server", "team", "project"] : ["server", "site", "project", "startStatus", "doneStatus"];
+          const isKey = part === "team" || (key === "jira" && part === "project");
+          if (!known.includes(part)) problems.push(`${name}: \`noodle.${key}.${part}\` is not a setting.`);
+          else if (typeof text !== "string" || !text.trim() || (isKey && !/^[a-z]\w*$/i.test(text))) problems.push(`${name}: \`noodle.${key}.${part}\` is ${JSON.stringify(text)}, not ${isKey ? `a key, such as \`"ENG"\`` : "a text"}.`);
+          else Object.assign(noodle[key], { [part]: text });
+        }
+      } else if (key === "label") typeof value === "string" && value.trim() ? (noodle.label = value) : problems.push(`${shown} the name of a label.`);
       else if (key === "checkEvery" || key === "stopAfter") {
         const time = typeof value === "string" ? durationOf(value) : undefined;
         if (time && time >= 60_000) noodle[key] = time;

@@ -2,11 +2,13 @@
 
 Each version lists what it adds, changes, and fixes. **Breaking** marks a change that can need an edit on your side.
 
-## Unreleased
+## 0.4.0-beta - 2027-01-01
+
+**This is a beta. Noodle mode still has to be tested, and it may not work for you.** Linear and Jira were only tested against simulated servers so far. Everything else below can be used without noodle mode, which stays off until you start it.
 
 ### Added
 
-- Noodle mode, off until you start it. `/pstack:noodle-mode` takes the open tasks under `## Ready` in `todos.md` one after the other, or GitHub issues with a label, and brings each one to a verified pull request that only you merge. It also starts with `/pstack:poteto-mode --noodle`. The `noodle` settings change its source and limits.
+- Noodle mode (beta). `/pstack:noodle-mode` takes ready tasks one after the other, and brings each one to a verified pull request that only you merge. The tasks come from `todos.md`, or from issues with a label in GitHub (`--github`), Linear (`--linear`), or Jira Cloud (`--jira`). Linear and Jira go through the MCP servers that you signed in to in OpenCode, so they need no API key. [How to use it, and the settings for each source](https://github.com/eddychen86/opencode2-pstack#noodle-mode).
 - Repeated mistakes become impossible. After a `fix:` pull request passes, `pstack:mistake-scout` looks for the same mistake elsewhere. Once it has happened twice, a worker opens a separate pull request with a guard, and you decide on it. `prevention.afterBugFix` can be `"pr"`, `"record"`, or `"off"`, and `prevention.weeklyScan` adds a weekly look at recent commits.
 - A coordinator. `/pstack:coordinator <goal>` turns the session into `pstack:coordinator`, which splits the goal, starts a worker in its own worktree for each task, has the result verified, and reports. It cannot edit files, commit, push, or merge. `/pstack:coordinator off` goes back. The role `coordinator` in a preset sets its model.
 - A decision log that agents can only add to, outside the repository, at `~/.local/share/opencode2-pstack/<project>/<session>/decisions.tsv`.

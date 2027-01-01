@@ -406,8 +406,10 @@ test("a bug fix that passes starts a search, and a repeated mistake gets one gua
   const { number, tree, head } = await openPullRequest(same, { title: "fix: the limit" });
   const { id } = await submit(tree, number);
   const scout = await childOf(id, "pstack:mistake-scout");
+  // The session shows up before its first prompt, so an idle session may not have started yet.
+  const search = await until("the search", async () => mock.calls.findLast((call) => call.tools.includes("pstack_mistake") && call.messages.includes("Known mistakes")));
   await wait(scout.id);
-  expect(mock.calls.findLast((call) => call.tools.includes("pstack_mistake") && call.messages.includes("Known mistakes"))!.tools).not.toContain("write");
+  expect(search.tools).not.toContain("write");
   expect(await shell(scout.id, "touch x")).toContain("changes nothing itself");
   expect(await call(scout.id, "pstack_mistake", report("strict-limit", [{ file: "a.ts", line: 9 }]))).toContain("has no text on line 9");
   expect(await call(scout.id, "pstack_mistake", report("strict-limit", [{ file: "a.ts", line: 2 }, { file: "b.ts", line: 1 }]))).toContain("3 times");

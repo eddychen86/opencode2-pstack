@@ -63,12 +63,20 @@ write("issues.json", issues);
 done();
 `;
 
-async function open({ todos, issues = {}, github = false, settings = {} }: { todos?: string; issues?: object; github?: boolean; settings?: object }) {
+type Tracked = { key: string; title: string; body: string; priority: string; status: string; labels: string[]; createdAt: string; history: { at: string; what: string }[]; comments: string[]; links?: string[] };
+const DAY = (day: number) => `2026-01-0${day}T00:00:00.000Z`;
+const tracked = (key: string, title: string, values: Partial<Tracked> & { project?: string } = {}) => ({ key, title, body: "Please.\n\n- keep: it small\n\"quoted\"", priority: "Medium", status: "Todo", labels: ["mine", "pstack:ready"], createdAt: DAY(1), history: [{ at: DAY(1), what: "title" }, { at: DAY(2), what: "+pstack:ready" }], comments: [], ...values });
+
+async function open({ todos, issues = {}, github = false, settings = {}, trackers = {} }: { todos?: string; issues?: object; github?: boolean; settings?: object; /** The issues of each fake MCP server, by its name. */ trackers?: Record<string, object[]> }) {
   const mock = startMock(out);
   const models = Object.fromEntries(["noodle", "caller"].map((id) => [id, { limit: { context: 200_000, output: 4_000 } }]));
   const roles = Object.fromEntries(["feature, refactoring", "judgment and prose"].map((role) => [role, "alpha/noodle"]));
+  const trackerFile = (name: string) => join(out, `${mock.url.split(":").at(-1)}-${name}.json`);
+  for (const [name, list] of Object.entries(trackers)) writeFileSync(trackerFile(name), JSON.stringify(list));
+  const servers = Object.fromEntries(Object.keys(trackers).map((name) => [name, { type: "local", command: ["bun", join(import.meta.dir, "tracker-mcp.ts")], environment: { TRACKER: name.includes("linear") ? "linear" : "jira", TRACKER_FILE: trackerFile(name) } }]));
   const home = createHome(
     {
+      mcp: { servers },
       model: "alpha/caller",
       plugins: [PACKAGE],
       providers: { alpha: { env: ["MOCK_KEY"], package: "@opencode/ai/providers/openai-compatible", settings: { baseURL: `${mock.url}/alpha/v1` }, models } },
@@ -119,6 +127,9 @@ async function open({ todos, issues = {}, github = false, settings = {} }: { tod
   return {
     ...home,
     calls: mock.calls,
+    tracked: (name: string) => JSON.parse(readFileSync(trackerFile(name), "utf8")) as Tracked[],
+    asked: (name: string) => readFileSync(`${trackerFile(name)}.log`, "utf8").trim().split("\n"),
+    connected: () => until("the MCP servers", async () => (((await server.here("/api/mcp")) as any[]).filter(({ status }) => status.status === "connected").length === Object.keys(trackers).length ? true : undefined)),
     api,
     file,
     told,
@@ -206,7 +217,7 @@ test.concurrent("it starts only on the user's command, and says why it cannot st
   expect(existsSync(join(oc.project, "todos.md"))).toBe(false);
   expect(await oc.command(id, "--github")).toContain("no GitHub remote");
   expect(await oc.command(id, "--todo --auto")).toContain("more than one source");
-  expect(await oc.command(id, "--auto")).toContain("found no connected issue tracker");
+  expect(await oc.command(id, "--auto")).toContain("found no issue tracker that it can use");
   mkdirSync(join(oc.project, ".opencode"), { recursive: true });
   writeFileSync(join(oc.project, ".opencode/opencode2-pstack.jsonc"), '{ "noodle": { "maxParallel": 0 } }');
   expect(await oc.command(id)).toContain("noodle.maxParallel");
@@ -269,3 +280,90 @@ test.concurrent("GitHub issues: labels follow the work, and an issue that was ed
   await until("no label", async () => (labels()[0] === "" ? true : undefined));
   await oc.stop();
 }, 120_000);
+
+test.concurrent("Linear: labels and states follow the work, through the user's MCP server and without a model call", async () => {
+  const issues = [
+    tracked("ENG-1", "First", { project: "Shop" }),
+    tracked("ENG-2", "Edited", { project: "Shop", history: [{ at: DAY(2), what: "+pstack:ready" }, { at: DAY(3), what: "description" }] }),
+    tracked("ENG-3", "Not ready", { project: "Shop", labels: [] }),
+    tracked("ENG-4", "IMPOSSIBLE", { project: "Shop", priority: "Urgent" }),
+    tracked("ENG-5", "Another project"),
+  ];
+  const oc = await open({ github: true, trackers: { "my-linear": issues }, settings: { source: "linear", linear: { team: "eng", project: "shop" } } });
+  await oc.connected();
+  const id = await oc.session();
+  expect(await oc.command(id)).toContain("the issues of the Linear team `eng` in the project `shop` with the label `pstack:ready`");
+  await oc.status(id, "waiting for you to merge: 1");
+  await oc.status(id, "Blocked: 1");
+  await until("both labels", async () => (JSON.stringify(oc.tracked("my-linear")).match(/pstack:(awaiting-approval|blocked)/g)?.length === 2 ? true : undefined));
+  const now = oc.tracked("my-linear");
+  expect(now.map(({ labels }) => labels.join())).toEqual(["mine,pstack:awaiting-approval", "mine,pstack:ready", "", "mine,pstack:blocked", "mine,pstack:ready"]);
+  expect(now.map(({ status }) => status)).toEqual(["In Progress", "Todo", "Todo", "In Progress", "Todo"]);
+  expect(now[0].links).toEqual(["https://github.com/o/r/pull/100"]);
+  expect(now[3].comments[0]).toContain("there is no such API");
+  expect((await oc.told(id)).join("\n")).toContain('leaves "Edited" alone, because it was edited after');
+  const brief = oc.calls.find((call) => call.messages.includes("Goal: do this one task"))!.messages;
+  for (const text of ["from Linear", "- keep: it small", "in its text"]) expect(oc.calls.some((call) => call.messages.includes(text))).toBe(true);
+  expect(brief).toContain("Write `ENG-");
+
+  // A look for new tasks costs no model call, and leaves no automation behind.
+  const calls = oc.calls.length;
+  const asked = oc.asked("my-linear").length;
+  await oc.command(id, "resume");
+  await until("another look", async () => (oc.asked("my-linear").length > asked ? true : undefined));
+  await Bun.sleep(3_000);
+  expect(oc.calls.length).toBe(calls);
+  expect(await oc.api("GET", `/api/experimental/automation?location[directory]=${encodeURIComponent(oc.project)}`)).toEqual([]);
+
+  const prs = JSON.parse(oc.file("prs.json"));
+  prs[100].state = "MERGED";
+  writeFileSync(join(oc.home, "prs.json"), JSON.stringify(prs));
+  await oc.command(id, "resume");
+  await oc.status(id, "Done: 1");
+  await until("the end in Linear", async () => (oc.tracked("my-linear")[0].status === "Done" && oc.tracked("my-linear")[0].labels.join() === "mine" ? true : undefined));
+  await oc.stop();
+}, 120_000);
+
+test.concurrent("Jira: it goes on after a restart, and reads past the five results that a search gives", async () => {
+  const held = [1, 2, 3, 4, 5, 6].map((number) => tracked(`SHOP-${number}`, `Held ${number}`, { history: [{ at: DAY(2), what: "+pstack:ready" }, { at: DAY(3), what: "title" }] }));
+  const oc = await open({ github: true, trackers: { atlassian: [...held, tracked("SHOP-7", "Seventh"), tracked("OTHER-1", "Another project")] }, settings: { jira: { project: "SHOP" } } });
+  await oc.connected();
+  const id = await oc.session();
+  expect(await oc.command(id, "--jira")).toContain("the issues of the Jira project `SHOP`");
+  await until("the first work", async () => (oc.file("work.log").includes("+") ? true : undefined));
+  await oc.restart();
+  await oc.status(id, "waiting for you to merge: 1");
+  await until("the comment", async () => (oc.tracked("atlassian")[6].comments[0]?.includes("https://github.com/o/r/pull/100") ? true : undefined));
+  const [seventh, other] = oc.tracked("atlassian").slice(6);
+  expect([seventh.labels.join(), seventh.status]).toEqual(["mine,pstack:awaiting-approval", "In Progress"]);
+  expect(other.labels).toContain("pstack:ready");
+
+  const prs = JSON.parse(oc.file("prs.json"));
+  prs[100].state = "MERGED";
+  writeFileSync(join(oc.home, "prs.json"), JSON.stringify(prs));
+  await oc.command(id, "resume");
+  await oc.status(id, "Done: 1");
+  await until("the end in Jira", async () => (oc.tracked("atlassian")[6].status === "Done" && oc.tracked("atlassian")[6].labels.join() === "mine" ? true : undefined));
+  await oc.stop();
+}, 120_000);
+
+test.concurrent("a tracker without its settings does not start, and --auto counts only what it can use", async () => {
+  const oc = await open({ trackers: { linear: [], jira: [] }, settings: { jira: { project: "SHOP" } } });
+  await oc.connected();
+  const id = await oc.session();
+  expect(await oc.command(id, "--linear")).toContain("`noodle.linear.team` is missing");
+  const settings = (value: object) => {
+    mkdirSync(join(oc.project, ".opencode"), { recursive: true });
+    writeFileSync(join(oc.project, ".opencode/opencode2-pstack.jsonc"), JSON.stringify({ noodle: value }));
+  };
+  settings({ linear: { team: "OPS" } });
+  expect(await oc.command(id, "--linear")).toContain("no Linear team with the key `OPS`");
+  settings({ linear: { team: "ENG", server: "gone" } });
+  expect(await oc.command(id, "--linear")).toContain("no MCP server with the name `gone`");
+  settings({ jira: { site: "y.atlassian.net" } });
+  expect(await oc.command(id, "--jira")).toContain("It reaches: `x.atlassian.net`");
+  settings({});
+  const started = await oc.command(id, "--auto");
+  expect(started).toContain("It found Jira. Linear is connected, but the setting `noodle.linear.team` is missing");
+  await oc.stop();
+}, 60_000);

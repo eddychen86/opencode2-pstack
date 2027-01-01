@@ -63,7 +63,7 @@ test("the command takes flags first, and gives the rest to the workers", () => {
   for (const action of ["status", "pause", "resume", "stop"]) expect(parseCommand(action)).toEqual({ action } as never);
   expect(parseCommand("stop --now")).toEqual({ action: "stop", now: true });
   expect(parseCommand("stop using tabs")).toEqual({ action: "start", extra: "stop using tabs" });
-  for (const wrong of ["--todo --github", "--jira", "--for", "--for soon"]) expect(parseCommand(wrong).action).toBe("wrong");
+  for (const wrong of ["--todo --github", "--linear --jira", "--trello", "--for", "--for soon"]) expect(parseCommand(wrong).action).toBe("wrong");
 });
 
 test("durations", () => {
@@ -73,11 +73,12 @@ test("durations", () => {
 
 test("noodle settings: the project's value wins, and a wrong one is named", () => {
   const read = (...texts: string[]) => readSettings(texts.map((text, index) => ({ name: `file ${index + 1}`, text })));
-  expect(read().noodle).toEqual({ source: "todo", label: "pstack:ready", checkEvery: 600_000, maxParallel: 2, maxAwaitingApproval: 5, stopAfter: 28_800_000 });
+  expect(read().noodle).toEqual({ source: "todo", label: "pstack:ready", checkEvery: 600_000, maxParallel: 2, maxAwaitingApproval: 5, stopAfter: 28_800_000, linear: {}, jira: { startStatus: "In Progress", doneStatus: "Done" } });
   const both = read('{ "noodle": { "maxParallel": 4, "stopAfter": "2h" } }', '{ "noodle": { "maxParallel": 1 } }');
   expect(both.noodle).toMatchObject({ maxParallel: 1, stopAfter: 7_200_000 });
   expect(both.problems).toEqual([]);
-  for (const wrong of ['"source": "jira"', '"maxParallel": 0', '"stopAfter": 8', '"checkEvery": "5"', '"label": ""', '"autostart": true']) {
+  expect(read('{ "noodle": { "jira": { "project": "SHOP", "doneStatus": "Shipped" } } }', '{ "noodle": { "source": "jira", "jira": { "project": "APP" } } }').noodle).toMatchObject({ source: "jira", jira: { project: "APP", startStatus: "In Progress", doneStatus: "Shipped" } });
+  for (const wrong of ['"source": "trello"', '"linear": "ENG"', '"linear": { "team": "my team" }', '"jira": { "team": "ENG" }', '"maxParallel": 0', '"stopAfter": 8', '"checkEvery": "5"', '"label": ""', '"autostart": true']) {
     const { problems } = read(`{ "noodle": { ${wrong} } }`);
     expect(problems).toHaveLength(1);
     expect(problems[0]).toStartWith("file 1");

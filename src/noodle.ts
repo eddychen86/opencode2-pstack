@@ -8,9 +8,11 @@ import { isModelFailure } from "./fallback.ts";
 import type { createGate } from "./gate.ts";
 import { BRANCH, defaultBranch, listPullRequests, pullRequestFrom, run } from "./github.ts";
 import { projectOf } from "./log.ts";
-import type { Noodle } from "./settings.ts";
+import { type Noodle, PROJECT_FILE } from "./settings.ts";
 import type { Start } from "./start.ts";
-import { closeIssue, type Command, labelIssue, readIssue, readIssues, readTodos, type SourceName, type Task, tickTodo, TODO_FILE } from "./tasks.ts";
+import { createCalls, findServer } from "./mcp.ts";
+import { type Command, readTodos, type SourceName, type Task, tickTodo, TODO_FILE } from "./tasks.ts";
+import { github, jira, keyOf, linear, mentionOf, sourceOf, type Tracker, type TrackerName } from "./trackers.ts";
 
 type Context = Parameters<Parameters<typeof Plugin.define>[0]["setup"]>[0];
 /** `stopping` finishes what runs, and takes nothing new. */
@@ -65,7 +67,8 @@ const isActive = ({ state }: Item) => state === "developing" || state === "verif
 /** The title, short enough for a list. */
 const titleOf = ({ title }: Task) => (title.length > 80 ? `${title.slice(0, 79)}…` : title);
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
-const NAMES: Record<SourceName, string> = { todo: `\`${TODO_FILE}\``, github: "GitHub Issues" };
+const NAMES: Record<SourceName, string> = { todo: `\`${TODO_FILE}\``, github: "GitHub Issues", linear: "Linear", jira: "Jira" };
+const SERVERS = { linear: /linear/i, jira: /jira|atlassian/i };
 const FORMAT = `List the tasks like this, and noodle mode takes the open ones under \`## Ready\`:\n\n## Ready\n\n- [ ] Add a CSV export to the orders page\n  Indented lines below belong to the task.`;
 
 type Options = {
@@ -162,7 +165,7 @@ export function createNoodle(ctx: Context, { data, worker, verifier, workerRules
   async function show(control: Control, item: Item) {
     const { state } = item;
     await log(control.rootID, { task: item.task.title, decision: `Moved to ${state}`, why: item.why ?? "", evidence: item.change ?? item.branch, result: state }).catch(() => {});
-    if (item.task.id.startsWith("issue-")) await labelIssue(control.main, item.task.id, control.settings.label, state === "done" ? undefined : state).catch((error) => tell(control.rootID, `Noodle mode could not set the label of ${item.task.url}: ${messageOf(error)}.`));
+    await trackerOf(control, item)?.show(item.task.id, state === "done" ? undefined : state, item).catch((error) => tell(control.rootID, `Noodle mode could not show the new state on ${item.task.url}: ${messageOf(error)}.`));
   }
 
   /** Counts a success or a failure. Three failures in a row pause it, because then the cause is seldom the task. */
@@ -200,6 +203,22 @@ export function createNoodle(ctx: Context, { data, worker, verifier, workerRules
     return { isDone: last?.finish === "stop" && !last.error, error: last?.error, text };
   }
 
+  const trackers = new Map<string, Tracker>();
+  /** The tracker with the settings of this run. */
+  function trackerFor({ rootID, main, settings }: Pick<Control, "rootID" | "main" | "settings">, name: TrackerName): Tracker {
+    if (name === "github") return github(main, settings.label);
+    const key = JSON.stringify([rootID, name, settings]);
+    const calls = createCalls(ctx, rootID);
+    const server = () => findServer(ctx, settings[name].server, SERVERS[name]);
+    const tracker = trackers.get(key) ?? (name === "linear" ? linear(calls, server, settings.linear, settings.label) : jira(calls, server, settings.jira, settings.label));
+    trackers.set(key, tracker);
+    return tracker;
+  }
+  const trackerOf = (control: Control, { task }: Item) => {
+    const source = sourceOf(task.id);
+    return source === "todo" ? undefined : trackerFor(control, source);
+  };
+
   const isGitHub = async ({ main }: Control) => (await defaultBranch(main)) !== undefined;
 
   function workerBrief({ extra, source }: Control, { task, path, branch, base }: Item, hasGitHub: boolean) {
@@ -216,7 +235,7 @@ export function createNoodle(ctx: Context, { data, worker, verifier, workerRules
       "",
       "1. Read what the task touches, then build it, with tests. Run the project's own checks.",
       hasGitHub
-        ? `2. Commit, push \`${branch}\`, and open one pull request with \`--base ${base}\`.${task.id.startsWith("issue-") ? ` Write \`Closes #${task.id.slice(6)}\` in its text.` : ""}`
+        ? `2. Commit, push \`${branch}\`, and open one pull request with \`--base ${base}\`.${mentionOf(task.id) ? ` Write \`${mentionOf(task.id)}\` in its text.` : ""}`
         : `2. Commit everything on \`${branch}\`. This project has no GitHub, so do not push, and open no pull request. The title of your last commit names the task.`,
       `3. Do not verify it with \`${verifier}\`, and do not merge it. Another agent verifies it after you, and you hear about a failure. The user merges.`,
       `4. Do not change \`${TODO_FILE}\`.`,
@@ -239,10 +258,11 @@ export function createNoodle(ctx: Context, { data, worker, verifier, workerRules
   }
 
   /** The task's text now, or why its work cannot go on. */
-  async function taskProblem({ main }: Control, { task }: Item): Promise<string | undefined> {
-    const isIssue = task.id.startsWith("issue-");
-    const now = isIssue ? await readIssue(main, task.id) : readTodos(main)?.find(({ id }) => id === task.id);
-    if (!now) return isIssue ? "the issue was closed during the work" : `its text in \`${TODO_FILE}\` changed or went away during the work. The new text counts as a new task, so decide what happens to this one`;
+  async function taskProblem(control: Control, item: Item): Promise<string | undefined> {
+    const { task } = item;
+    const tracker = trackerOf(control, item);
+    const now = tracker ? await tracker.find(task.id) : readTodos(control.main)?.find(({ id }) => id === task.id);
+    if (!now) return tracker ? "the issue was closed during the work" : `its text in \`${TODO_FILE}\` changed or went away during the work. The new text counts as a new task, so decide what happens to this one`;
     if (now.title !== task.title || now.body !== task.body) return "the issue was edited during the work. Read it, and set the label again to go on";
   }
 
@@ -369,9 +389,9 @@ export function createNoodle(ctx: Context, { data, worker, verifier, workerRules
       const { id } = item.task;
       const title = titleOf(item.task);
       // The task counts as done only after its source says so, because nothing comes back to it later.
-      if (id.startsWith("issue-")) {
-        if (await readIssue(control.main, id)) await closeIssue(control.main, id);
-      } else if (!tickTodo(control.main, id)) await tell(control.rootID, `"${title}" is merged, but its text in \`${TODO_FILE}\` changed, so tick it yourself.`);
+      const tracker = trackerOf(control, item);
+      if (tracker) await tracker.close(id);
+      else if (!tickTodo(control.main, id)) await tell(control.rootID, `"${title}" is merged, but its text in \`${TODO_FILE}\` changed, so tick it yourself.`);
       await move(repository, control, item, "done", { why: undefined });
       await git(control.main, "worktree", "remove", item.path).catch(() => {}); // It stays when it has files that nobody committed.
       await tell(control.rootID, `"${title}" is merged and done: ${linkOf(item)}`);
@@ -394,21 +414,28 @@ export function createNoodle(ctx: Context, { data, worker, verifier, workerRules
     const { main, settings, startedAt } = control;
     const items = await itemsOf(repository);
     const hasGitHub = await isGitHub(control);
-    const guards = hasGitHub ? (await listPullRequests(main, "open", ["number", "headRefName"])).filter((pr) => pr.headRefName?.startsWith(GUARD_PREFIX)).length : 0;
+    const open = hasGitHub ? await listPullRequests(main, "open", ["number", "headRefName", "url", "title", "body"]) : [];
+    const guards = open.filter((pr) => pr.headRefName?.startsWith(GUARD_PREFIX)).length;
     const active = items.filter(isActive).length;
     const waiting = items.filter(({ state }) => state === "awaiting").length + guards;
     // What runs now will wait for the user too.
     let free = Math.min(settings.maxParallel - active, settings.maxAwaitingApproval - waiting - active);
     if (free <= 0) return;
-    const ready = control.source === "todo" ? (readTodos(main) ?? []) : await readIssues(main, settings.label, 20);
+    const ready = control.source === "todo" ? (readTodos(main) ?? []) : await trackerFor(control, control.source).ready(20);
     for (const task of ready) {
       if (free <= 0) return;
       const known = items.find((item) => item.task.id === task.id);
-      // A new start tries a blocked task again. On GitHub, so does the label, which only the user can have set again.
-      const isRetry = known?.state === "blocked" && (known.run !== startedAt || control.source === "github");
-      if (task.hold && !told.has(task.id)) await tell(control.rootID, `Noodle mode leaves "${titleOf(task)}" alone, because ${task.hold}. ${task.url}`);
-      if (task.hold) told.add(task.id);
-      if (task.hold || (known && !isRetry)) continue;
+      // A new start tries a blocked task again. On a tracker, so does the label, which only the user can have set again.
+      const isRetry = known?.state === "blocked" && (known.run !== startedAt || control.source !== "todo");
+      const key = ["linear", "jira"].includes(sourceOf(task.id)) && new RegExp(`(?<![\\w-])${keyOf(task.id)}(?![\\w])`, "i");
+      const pr = task.pr ?? (key ? open.find(({ headRefName, title, body }) => key.test(`${headRefName}\n${title}\n${body}`))?.url : undefined);
+      // Its own pull request is where a blocked task goes on.
+      const own = [known?.change, known && open.find(({ headRefName }) => headRefName === known.branch)?.url];
+      const hold = pr && !own.includes(pr) ? `${pr} is already open for it` : task.hold;
+      if (known && !isRetry) continue;
+      if (hold && !told.has(`${task.id} ${hold}`)) await tell(control.rootID, `Noodle mode leaves "${titleOf(task)}" alone, because ${hold}. ${task.url}`);
+      if (hold) told.add(`${task.id} ${hold}`);
+      if (hold) continue;
       const item = known ?? (await claim(control, task, hasGitHub));
       const retry = { task, run: startedAt, fails: 0, tries: 0, why: undefined, ...(known?.worker ? { next: `The user wants this task tried again. It was blocked: ${known.why}. The task now says:\n\n${task.title}\n${task.body}\n\nGo on from what is already on your branch.` } : {}) };
       if (known) await move(repository, control, item, "developing", retry);
@@ -505,8 +532,11 @@ export function createNoodle(ctx: Context, { data, worker, verifier, workerRules
 
   // What the user's commands do.
 
+  /** The setting that a tracker cannot go without, when it is missing. */
+  const missingSetting = ({ linear, jira }: Noodle, name: TrackerName) => (name === "linear" && !linear.team ? "noodle.linear.team" : name === "jira" && !jira.project ? "noodle.jira.project" : undefined);
+
   /** The source to use, or undefined when the user has to do something first. */
-  async function sourceFor(sessionID: string, main: string, wanted: SourceName | "auto"): Promise<{ source: SourceName; note?: string } | undefined> {
+  async function sourceFor(sessionID: string, main: string, settings: Noodle, wanted: SourceName | "auto"): Promise<{ source: SourceName; note?: string } | undefined> {
     const issues = async () => {
       if (!(await defaultBranch(main))) throw new Error("this project has no GitHub remote");
       await run("gh", ["issue", "list", "--limit", "1", "--json", "number"], main);
@@ -517,22 +547,36 @@ export function createNoodle(ctx: Context, { data, worker, verifier, workerRules
       await tell(sessionID, `Noodle mode did not start: it cannot read GitHub Issues, because ${why}. Sign in with \`gh auth login\`, or use \`--todo\`.`);
       return;
     }
-    let note: string | undefined;
-    if (wanted === "auto") {
-      const hasIssues = await issues().then(() => true, () => false);
-      const others = (await ctx.mcp.list()).data.filter(({ name, status }) => /jira|atlassian|linear/i.test(name) && status.status === "connected").map(({ name }) => name);
-      const unread = others.length ? `It cannot read ${others.join(" or ")} yet` : "";
-      if (hasIssues && !others.length) return { source: "github", note: "It found GitHub Issues." };
-      if (hasIssues) {
-        const { answer } = await choose(sessionID, "Where does noodle mode find its tasks?", [
-          { value: "github", label: "GitHub Issues", description: unread },
-          { value: "todo", label: TODO_FILE, description: "The open tasks under `## Ready`" },
-        ]);
-        const source = (await answer) as SourceName | undefined;
-        return source && (source === "todo" ? sourceFor(sessionID, main, "todo") : { source });
-      }
-      note = unread ? `${unread}, so it uses \`${TODO_FILE}\`.` : `It found no connected issue tracker, so it uses \`${TODO_FILE}\`.`;
+    if (wanted === "linear" || wanted === "jira") {
+      const missing = missingSetting(settings, wanted);
+      const why = missing
+        ? `the setting \`${missing}\` is missing. It says which tasks belong to this project, so put it into \`${PROJECT_FILE}\``
+        : await trackerFor({ rootID: sessionID, main, settings }, wanted).check().then(() => undefined, messageOf);
+      if (!why) return { source: wanted };
+      await tell(sessionID, `Noodle mode did not start: it cannot use ${NAMES[wanted]}, because ${why}.`);
+      return;
     }
+    const notes: string[] = [];
+    if (wanted === "auto") {
+      const servers = (await ctx.mcp.list()).data.filter(({ status }) => status.status === "connected").map(({ name }) => name);
+      const found: TrackerName[] = (await issues().then(() => true, () => false)) ? ["github"] : [];
+      for (const name of ["linear", "jira"] as const) {
+        const { server } = settings[name];
+        if (!servers.some((other) => (server ? other === server : SERVERS[name].test(other)))) continue;
+        const missing = missingSetting(settings, name);
+        if (missing) notes.push(`${NAMES[name]} is connected, but the setting \`${missing}\` is missing, so it does not count.`);
+        else found.push(name);
+      }
+      if (found.length) {
+        const options = [...found.map((value) => ({ value, label: NAMES[value], description: `The open issues with the label \`${settings.label}\`` })), { value: "todo", label: TODO_FILE, description: "The open tasks under `## Ready`" }];
+        const source = (found.length === 1 ? found[0] : await (await choose(sessionID, "Where does noodle mode find its tasks?", options)).answer) as SourceName | undefined;
+        if (!source) return;
+        const chosen = source === "github" ? { source } : await sourceFor(sessionID, main, settings, source);
+        return chosen && { ...chosen, note: [found.length === 1 ? `It found ${NAMES[source]}.` : "", ...notes].filter(Boolean).join(" ") };
+      }
+      notes.push(`It found no issue tracker that it can use, so it uses \`${TODO_FILE}\`.`);
+    }
+    const note = notes.join(" ");
     if (readTodos(main)) return { source: "todo", ...(note ? { note } : {}) };
     await tell(sessionID, `Noodle mode did not start: ${note ? `${note} But ` : ""}\`${join(main, TODO_FILE)}\` does not exist. ${FORMAT}`);
   }
@@ -544,7 +588,7 @@ export function createNoodle(ctx: Context, { data, worker, verifier, workerRules
     const main = (await git(directory, "worktree", "list", "--porcelain")).match(/^worktree (.+)$/m)![1];
     const { noodle: settings, problems } = gate.settingsNow(main);
     if (problems.length) return void (await tell(sessionID, `Noodle mode did not start, because the settings have a problem. ${problems.join(" ")}`));
-    const found = await sourceFor(sessionID, main, flag ?? settings.source);
+    const found = await sourceFor(sessionID, main, settings, flag ?? settings.source);
     if (!found || (await read(repository))) return;
     const { source, note } = found;
     const startedAt = new Date().toISOString();
@@ -554,7 +598,7 @@ export function createNoodle(ctx: Context, { data, worker, verifier, workerRules
     const control: Control = { status: "running", rootID: sessionID, directory, main, source, settings, extra, startedAt, stopAt: Date.now() + time, failures: 0, wasCoordinator };
     await ctx.session.instructions.entry.put({ sessionID, key: ENTRY, value: INSTRUCTIONS });
     await save(repository, control);
-    const ready = source === "todo" ? `the open tasks under \`## Ready\` in \`${TODO_FILE}\`` : `GitHub issues with the label \`${settings.label}\``;
+    const ready = source === "todo" ? `the open tasks under \`## Ready\` in \`${TODO_FILE}\`` : `the ${source === "github" ? "GitHub issues" : source === "linear" ? `issues of the Linear team \`${settings.linear.team}\`${settings.linear.project ? ` in the project \`${settings.linear.project}\`` : ""}` : `issues of the Jira project \`${settings.jira.project}\``} with the label \`${settings.label}\``;
     await tell(sessionID, [
       `Noodle mode runs, on ${ready}.${note ? ` ${note}` : ""}`,
       `It works on at most ${settings.maxParallel} tasks at once, looks for new ones every ${Math.round(settings.checkEvery / 60_000)} minutes, and takes no new ones after ${new Date(control.stopAt).toLocaleString()}, or while ${settings.maxAwaitingApproval} wait for you.`,
