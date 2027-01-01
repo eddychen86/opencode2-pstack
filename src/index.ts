@@ -13,12 +13,14 @@ import { addRow, lastRows, logFile, ROW, type Row } from "./log.ts";
 import { REPORT, type Report } from "./mistakes.ts";
 import { createNoodle, isNoodle } from "./noodle.ts";
 import { createPrevention } from "./prevention.ts";
+import { createReport } from "./report.ts";
 import { type AvailableModel, COORDINATOR_ROLE, FALLBACK, findProblems, parseRoles, resolveChain } from "./models.ts";
 import { choosePreset, type Config, hasOnlySettings, parseConfig } from "./presets.ts";
 import { loadedSkills, resumeNote } from "./resume.ts";
 import { createStart } from "./start.ts";
 import { parseCommand, TODO_FILE } from "./tasks.ts";
 import { worktreeOf, worktreeProblem } from "./worktree.ts";
+import { eachHour } from "./weekly.ts";
 
 const PACKAGE = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PSTACK = join(PACKAGE, "vendor/pstack");
@@ -158,6 +160,8 @@ export default Plugin.define({
       start,
       tell,
     });
+
+    const report = createReport(ctx, { data: DATA_DIR, settings: gate.settings });
 
     async function activate(sessionID: string) {
       // A subagent keeps the preset it started on, so its backups still match its model when the parent switches.
@@ -460,6 +464,9 @@ export default Plugin.define({
         const tasks = await noodle.report(sessionID);
         if (tasks) await tell(sessionID, tasks);
         await tell(sessionID, await gate.review(sessionID).catch((error) => `pstack cannot list the pull requests: ${error.message}.`));
+        // Its place, and not its numbers, because the agents of this session read what is here.
+        const weekly = await report.latest((await ctx.session.get({ sessionID })).location.directory);
+        if (weekly) await tell(sessionID, `The weekly report, for the user only: ${weekly}`);
       },
     });
 
@@ -676,10 +683,10 @@ export default Plugin.define({
     });
 
     const stopNoodle = await noodle.resume();
-    const stopWatch = prevention.watch(ctx.location.directory);
+    const stops = [eachHour(ctx.location.directory, "weekly look", prevention.scan), eachHour(ctx.location.directory, "weekly report", report.writeWhenDue)];
     return () => {
       stopNoodle();
-      stopWatch();
+      for (const stop of stops) stop();
     };
   },
 });

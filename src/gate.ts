@@ -184,7 +184,7 @@ export function createGate(ctx: Context, { userFile, data, tell, passed, isNoodl
     const own = await run("gh", ["repo", "view", ...(repo ? [repo] : []), "--json", "nameWithOwner", "--jq", ".nameWithOwner"], cwd).then((name) => name.trim(), () => undefined);
     const issues = issuesOf({ title: title ?? work.subject, text: `${text}\n${work.messages}`, repo: own });
     // When the list fails, `gh pr create` fails for the same reason, and says why.
-    const list = (field: "body" | "files") => listPullRequests(cwd, "open", ["number", "url", "title", field], repo).catch(() => []);
+    const list = (field: "body" | "files") => listPullRequests(cwd, "open", ["number", "url", "title", field], { repo }).catch(() => []);
     if (issues.length) {
       const open = await list("body");
       const same = open.find((pr) => issuesOf({ title: pr.title, text: pr.body, repo: own }).some((issue) => issues.includes(issue)));

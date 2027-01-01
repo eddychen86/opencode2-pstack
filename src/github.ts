@@ -110,9 +110,9 @@ export async function neededChecks(cwd: string, { url, statusCheckRollup }: Pull
   return needed.length ? needed : statusCheckRollup;
 }
 
-export type Listed = { number: number; url: string; title: string; body: string; headRefName?: string; mergedAt?: string; files?: { path: string }[] };
-export async function listPullRequests(cwd: string, state: "open" | "merged", fields: (keyof Listed)[], repo?: string): Promise<Listed[]> {
-  return JSON.parse(await run("gh", ["pr", "list", "--state", state, "--limit", "50", ...(repo ? ["--repo", repo] : []), "--json", fields.join(",")], cwd)) as Listed[];
+export type Listed = { number: number; url: string; title: string; body: string; headRefName?: string; mergedAt?: string; mergeCommit?: { oid: string } | null; files?: { path: string }[] };
+export async function listPullRequests(cwd: string, state: "open" | "merged", fields: (keyof Listed)[], { repo, since }: { repo?: string; /** Merged on this day or later. */ since?: Date } = {}): Promise<Listed[]> {
+  return JSON.parse(await run("gh", ["pr", "list", "--state", state, "--limit", since ? "1000" : "50", ...(since ? ["--search", `merged:>=${since.toISOString().slice(0, 10)}`] : []), ...(repo ? ["--repo", repo] : []), "--json", fields.join(",")], cwd)) as Listed[];
 }
 
 /** The pull request from this branch of the repository, in any state. */

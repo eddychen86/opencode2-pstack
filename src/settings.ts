@@ -1,4 +1,4 @@
-// Reads the `gate`, `prevention`, and `noodle` settings. The user's file and the project's file have the same shape, and the project's values win.
+// Reads the `gate`, `prevention`, `noodle`, and `report` settings. The user's file and the project's file have the same shape, and the project's values win.
 import { type ParseError, parse, printParseErrorCode } from "jsonc-parser";
 import { SENSITIVE } from "./boundaries.ts";
 import { durationOf, SOURCES, type SourceName } from "./tasks.ts";
@@ -7,12 +7,14 @@ const MODES = ["block", "warn", "off"] as const;
 const CHOICES = { merge: MODES, onePrPerBug: MODES, uiDriver: ["playwright", "browse"], uiRecording: [true, false], bombadil: [true, false], noNewLintViolations: [true, false] } as const;
 const PREVENTION = { afterBugFix: ["pr", "record", "off"], weeklyScan: [true, false] } as const;
 export type Prevention = { /** What happens after a bug fix passes. */ afterBugFix: "pr" | "record" | "off"; weeklyScan: boolean };
+/** Only for the user, so no agent hears of it. */
+export type ReportSettings = { weekly: boolean };
 /** Times are in milliseconds. */
 export type Noodle = { source: SourceName | "auto"; label: string; checkEvery: number; maxParallel: number; maxAwaitingApproval: number; stopAfter: number; linear: Linear; jira: Jira };
 /** `server` is the name of the MCP server in OpenCode. Without it, the name of the service finds it. */
 export type Linear = { server?: string; /** The key, such as `ENG`. */ team?: string; project?: string };
 export type Jira = { server?: string; site?: string; /** The key, such as `SHOP`. */ project?: string; startStatus: string; doneStatus: string };
-export type Settings = { gate: Gate; prevention: Prevention; noodle: Noodle; problems: string[] };
+export type Settings = { gate: Gate; prevention: Prevention; noodle: Noodle; report: ReportSettings; problems: string[] };
 export type Mode = (typeof MODES)[number];
 export type Gate = { merge: Mode; onePrPerBug: Mode; uiDriver: "playwright" | "browse"; /** Asks for a recording of a user interface. A pass without one says why. */ uiRecording: boolean; /** Also runs Bombadil on a user interface. It only reports. */ bombadil: boolean; /** Refuses a pass when the change adds lint violations. */ noNewLintViolations: boolean; /** How often the checks of one commit may run again. */ ciReruns: number; sensitivePaths: string[] };
 /** Only the user's own file, with `isUser`, can take away a built-in path. */
@@ -40,6 +42,7 @@ export function readSettings(layers: readonly Layer[]): Settings {
   const gate: Gate = { merge: "block", onePrPerBug: "block", uiDriver: "playwright", uiRecording: true, bombadil: false, noNewLintViolations: false, ciReruns: 1, sensitivePaths: [...SENSITIVE] };
   const prevention: Prevention = { afterBugFix: "pr", weeklyScan: false };
   const noodle: Noodle = { source: "todo", label: "pstack:ready", checkEvery: 10 * 60_000, maxParallel: 2, maxAwaitingApproval: 5, stopAfter: 8 * 3_600_000, linear: {}, jira: { startStatus: "In Progress", doneStatus: "Done" } };
+  const report: ReportSettings = { weekly: false };
   const problems: string[] = [];
   /** The settings under this name, and a problem when they are not an object. */
   const groupIn = (root: Record<string, unknown>, group: string, name: string) => {
@@ -62,6 +65,7 @@ export function readSettings(layers: readonly Layer[]): Settings {
       continue;
     }
     for (const [key, value] of groupIn(root, "prevention", name)) choose(prevention, "prevention", PREVENTION, key, value, name);
+    for (const [key, value] of groupIn(root, "report", name)) choose(report, "report", { weekly: [true, false] }, key, value, name);
     for (const [key, value] of groupIn(root, "noodle", name)) {
       const shown = `${name}: \`noodle.${key}\` is ${JSON.stringify(value)}, not`;
       if (key === "source" || !Object.hasOwn(noodle, key)) choose(noodle, "noodle", { source: [...SOURCES, "auto"] }, key, value, name);
@@ -94,5 +98,5 @@ export function readSettings(layers: readonly Layer[]): Settings {
       choose(gate, "gate", CHOICES, key, value, name);
     }
   }
-  return { gate, prevention, noodle, problems };
+  return { gate, prevention, noodle, report, problems };
 }

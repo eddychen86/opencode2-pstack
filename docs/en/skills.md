@@ -42,7 +42,7 @@
 | `/pstack:blast-radius` | Finds what a change could break elsewhere, by running real code |
 | `/pstack:tdd` | Writes the failing test first |
 | `/pstack:evidence` | Shows a pull request's state, its verdict, and where the evidence is |
-| `/pstack:review` | Lists the pull requests that wait for you, and what happened since you last looked |
+| `/pstack:review` | Lists the pull requests that wait for you, and what happened since you last looked. Also names the newest [weekly report](./weekly-report.md) |
 | `/pstack:approve` | Approves a pull request that touches sensitive files |
 | `/pstack:skip-gate` | Lets one pull request merge without a verdict |
 | `/pstack:benchmark-checklist` | Checks a performance measurement before you trust it |

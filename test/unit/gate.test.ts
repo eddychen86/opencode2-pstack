@@ -26,6 +26,13 @@ test("reads what to do after a bug fix", () => {
   expect(read([]).problems).toEqual(["A: `prevention` is not an object."]);
 });
 
+test("the weekly report is off until the user turns it on", () => {
+  const read = (report: unknown) => readSettings([{ name: "A", text: JSON.stringify({ report }) }]);
+  expect(read({}).report).toEqual({ weekly: false });
+  expect(read({ weekly: true }).report).toEqual({ weekly: true });
+  expect(read({ weekly: "yes" })).toMatchObject({ report: { weekly: false }, problems: [expect.stringContaining("not true or false")] });
+});
+
 test("both files add sensitive paths, and only the user's takes a built-in one away", () => {
   const read = (user: unknown, project: unknown) =>
     readSettings([
