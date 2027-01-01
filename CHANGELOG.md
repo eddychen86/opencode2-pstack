@@ -7,6 +7,10 @@ Each version lists what it adds, changes, and fixes. **Breaking** marks a change
 ### Added
 
 - A merge gate. In a pstack session, `gh pr merge` goes through only after the new subagent `pstack:verifier` has recorded a pass, with evidence, on the code as it is now. The gate also stops `--auto`, `--admin`, and a push to the default branch. Set `gate.merge` to `"warn"` or `"off"` to change that.
+- Sensitive changes wait for the user. A pull request that touches sign-in, payment, secrets, workflows, or `.opencode/` merges only after `/pstack:approve`. `gate.sensitivePaths` adds paths.
+- Failed or running checks stop a merge, and an agent can run the checks of a commit again only once (`gate.ciReruns`).
+- A second `fix:` pull request for the same issue is stopped (`gate.onePrPerBug`).
+- `/pstack:review` lists the pull requests that wait for you, and what happened since you last looked.
 - `/pstack:evidence` shows a pull request's state and verdict, and `/pstack:skip-gate` lets one through.
 - `.opencode/opencode2-pstack.jsonc` holds the `gate` settings of one project.
 

@@ -1,4 +1,4 @@
-// Finds the Git and GitHub commands in a shell command line that publish code.
+// Finds the Git and GitHub commands in a shell command line that publish code, or run its checks again.
 import { homedir } from "node:os";
 import { basename, resolve } from "node:path";
 
@@ -7,6 +7,7 @@ type Segment = { words: Word[]; /** Command lines that run as part of this one: 
 
 export type Merge = {
   kind: "merge";
+  dir?: string;
   selector?: string;
   repo?: string;
   /** The pull request comes from a variable. */
@@ -17,7 +18,10 @@ export type Merge = {
   at?: number;
 };
 export type Push = { kind: "push"; dir?: string; remote?: string; targets: string[]; /** Pushes every branch. */ all: boolean };
-export type Action = Merge | Push | { kind: "commit"; dir?: string } | { kind: "unchecked"; what: string };
+export type Create = { kind: "create"; dir?: string; repo?: string; /** Missing when the command line does not hold it. */ title?: string; bodyFile?: string };
+/** Runs checks on GitHub again. */
+export type Rerun = { kind: "rerun"; dir?: string; repo?: string; run?: string; job?: string };
+export type Action = Merge | Push | Create | Rerun | { kind: "commit"; dir?: string } | { kind: "unchecked"; what: string };
 
 /** The end of a `$(`, `(`, or backtick group that starts just before `from`. */
 function groupEnd(line: string, from: number, close: ")" | "`"): number {
@@ -167,13 +171,14 @@ function parseArgs(words: Word[], valued: string[]) {
 
 const MERGE_VALUES = ["-b", "--body", "-F", "--body-file", "-t", "--subject", "-A", "--author-email", "-R", "--repo", "--match-head-commit"];
 
-function mergeOf(words: Word[], top: boolean): Action[] {
+function mergeOf(words: Word[], top: boolean, dir?: string): Action[] {
   const { flags, rest } = parseArgs(words.slice(1), MERGE_VALUES);
   const [group, verb, selector] = rest;
   if (group?.text !== "pr" || verb?.text !== "merge" || flags.has("--help") || flags.has("-h") || flags.has("--disable-auto")) return [];
   return [
     {
       kind: "merge",
+      dir,
       selector: selector?.text,
       repo: flags.get("--repo") ?? flags.get("-R"),
       dynamic: selector?.dynamic ?? false,
@@ -184,10 +189,27 @@ function mergeOf(words: Word[], top: boolean): Action[] {
   ];
 }
 
-function apiOf(words: Word[]): Action[] {
+const CREATE_VALUES = "-a --assignee -B --base -b --body -F --body-file -H --head -l --label -m --milestone -p --project --recover -r --reviewer -T --template -t --title -R --repo".split(" ");
+
+function createOf(words: Word[], dir?: string): Action[] {
+  const { flags, rest } = parseArgs(words.slice(1), CREATE_VALUES);
+  if (rest[0]?.text !== "pr" || !["create", "new"].includes(rest[1]?.text) || flags.has("--help") || flags.has("--web") || flags.has("-w")) return [];
+  const get = (long: string, short: string) => flags.get(long) ?? flags.get(short);
+  return [{ kind: "create", dir, repo: get("--repo", "-R"), title: get("--title", "-t"), bodyFile: get("--body-file", "-F") }];
+}
+
+function rerunOf(words: Word[], dir?: string): Action[] {
+  const { flags, rest } = parseArgs(words.slice(1), ["-j", "--job", "-R", "--repo"]);
+  if (rest[0]?.text !== "run" || rest[1]?.text !== "rerun" || flags.has("--help")) return [];
+  return [{ kind: "rerun", dir, repo: flags.get("--repo") ?? flags.get("-R"), run: rest[2]?.text, job: flags.get("--job") ?? flags.get("-j") }];
+}
+
+function apiOf(words: Word[], dir?: string): Action[] {
   const { flags, rest } = parseArgs(words.slice(1), ["-X", "--method", "-f", "--raw-field", "-F", "--field", "-H", "--header", "-q", "--jq", "-t", "--template", "--input", "--hostname", "--cache", "-p", "--preview"]);
   if (rest[0]?.text !== "api") return [];
   const all = words.map((word) => word.text).join(" ");
+  const [, repo, kind, id] = all.match(/\brepos\/([^/\s]+\/[^/\s]+)\/actions\/(runs|jobs)\/(\d+)\/rerun/) ?? [];
+  if (id) return [{ kind: "rerun", dir, repo: repo.includes("{") ? undefined : repo, ...(kind === "runs" ? { run: id } : { job: id }) }];
   const method = (flags.get("--method") ?? flags.get("-X") ?? "").toUpperCase();
   const isMerge = /\/pulls\/[^/\s]+\/merge\b/.test(all) ? method !== "" && method !== "GET" : /\/merges\b/.test(all) && method !== "GET";
   const isMutation = /mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch/.test(all);
@@ -213,7 +235,7 @@ function gitOf(words: Word[], dir?: string): Action[] {
   return [{ kind: "push", dir, remote: remote ?? flags.get("--repo"), targets, all: ["--all", "--mirror", "--branches"].some((flag) => flags.has(flag)) }];
 }
 
-/** Every command in the line that merges, pushes, or commits. `top` is false inside another command, where the line cannot be changed. */
+/** Every command in the line that merges, pushes, commits, opens a pull request, or runs checks again. `top` is false inside another command, where the line cannot be changed. */
 export function actionsIn(line: string, dir?: string, top = true, depth = 0): Action[] {
   if (depth > 5) return [];
   const nested = (text: string) => actionsIn(text, dir, false, depth + 1);
@@ -222,7 +244,7 @@ export function actionsIn(line: string, dir?: string, top = true, depth = 0): Ac
     const program = programOf(words);
     const name = basename(program[0]?.text ?? "");
     if (name === "cd" && program[1] && !program[1].dynamic) dir = resolve(dir ?? ".", program[1].text.replace(/^~(?=\/|$)/, homedir()));
-    if (name === "gh") found.push(...mergeOf(program, top), ...apiOf(program));
+    if (name === "gh") found.push(...mergeOf(program, top, dir), ...createOf(program, dir), ...rerunOf(program, dir), ...apiOf(program, dir));
     if (name === "origin") found.push(...mergeOf(program, top).map(() => ({ kind: "unchecked" as const, what: "`origin`" })));
     if (name === "git") found.push(...gitOf(program, dir));
     if (SHELLS.has(name)) found.push(...(name === "eval" ? [program.slice(1).map((word) => word.text).join(" ")] : program.slice(1).map((word) => word.text)).flatMap(nested), ...input.flatMap(nested));

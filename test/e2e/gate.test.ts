@@ -20,7 +20,16 @@ const GH = `#!/usr/bin/env bun
 import { appendFileSync, readFileSync } from "node:fs";
 const args = process.argv.slice(2);
 if (args[1] === "merge") { appendFileSync(process.env.HOME + "/merges", args.join(" ") + "\\n"); process.exit(0); }
-const pr = JSON.parse(readFileSync(process.env.HOME + "/prs.json", "utf8"))[args[2].split("/").at(-1)];
+const prs = JSON.parse(readFileSync(process.env.HOME + "/prs.json", "utf8"));
+const done = (value) => { console.log(typeof value === "string" ? value : JSON.stringify(value)); process.exit(0); };
+const command = args.slice(0, 2).join(" ");
+if (command === "pr list") done(Object.values(prs).filter((pr) => pr.state.toLowerCase() === args[args.indexOf("--state") + 1]));
+if (command === "pr create") done("created");
+if (command === "pr checks") done(prs[args[2].split("/").at(-1)].required ?? []);
+if (command === "repo view") done("o/r");
+if (command === "run view") done({ attempt: Number(args[2]) });
+if (command === "run rerun") done("rerun started");
+const pr = prs[args[2].split("/").at(-1)];
 if (!pr) { console.error("no pull requests found"); process.exit(1); }
 console.log(JSON.stringify(pr));
 `;
@@ -58,15 +67,15 @@ afterAll(async () => {
 });
 
 /** Publishes the branch's head as the pull request's head, as GitHub would. */
-async function publish(number: number, tree: string, statusCheckRollup: object[] = []) {
+async function publish(number: number, tree: string, statusCheckRollup: object[] = [], values: object = {}) {
   await git(tree, "push", "-qf", "origin", `HEAD:refs/pull/${number}/head`);
-  const pr = { number, url: `https://github.com/o/r/pull/${number}`, title: "A change", state: "OPEN", headRefOid: await git(tree, "rev-parse", "HEAD"), baseRefName: "main", statusCheckRollup };
+  const pr = { number, url: `https://github.com/o/r/pull/${number}`, title: "A change", state: "OPEN", headRefOid: await git(tree, "rev-parse", "HEAD"), baseRefName: "main", body: "", statusCheckRollup, ...values };
   writeFileSync(prs, JSON.stringify({ ...JSON.parse(readFileSync(prs, "utf8")), [number]: pr }));
   return pr.headRefOid;
 }
 
 /** A pull request that adds one file, in a worktree of its own. */
-async function openPullRequest(files: Record<string, string> = {}) {
+async function openPullRequest(files: Record<string, string> = {}, values: object = {}) {
   const number = ++next;
   const tree = join(opencode.home, `tree-${number}`);
   await git(opencode.project, "worktree", "add", "-q", "-b", `pr-${number}`, tree, "main");
@@ -76,7 +85,7 @@ async function openPullRequest(files: Record<string, string> = {}) {
   }
   await git(tree, "add", ".");
   await git(tree, "commit", "-qm", "change");
-  return { number, tree, head: await publish(number, tree) };
+  return { number, tree, head: await publish(number, tree, [], values) };
 }
 
 const open = async (directory = opencode.project, agent?: string) => (await opencode.api("POST", "/api/session", { title: "gate", location: { directory }, ...(agent ? { agent } : {}) })).id as string;
@@ -280,4 +289,108 @@ test("/pstack:evidence shows the state without a model call", async () => {
   await submit(tree, number);
   expect(await state()).toContain("waiting for approval");
   expect(await state()).toContain("- test-output: ");
+}, 60_000);
+
+/** Answers the form that is open in this session, as the user would. */
+async function answerForm(id: string, answer: object) {
+  const form = await until("a form", async () => ((await opencode.api("GET", `/api/session/${id}/form`)) as any[])[0]);
+  await opencode.api("POST", `/api/session/${id}/form/${form.id}/reply`, { answer });
+}
+
+test("a sensitive pull request also needs the user's approval, for the code as it is", async () => {
+  const { number, tree } = await openPullRequest({ "src/auth/token.ts": "1\n" });
+  const id = await openPstack();
+  await submit(tree, number);
+  const stopped = await shell(id, `gh pr merge ${number}`);
+  expect(stopped).toStartWith("error");
+  expect(stopped).toContain("src/auth/token.ts");
+  expect(stopped).toContain(`/pstack:approve ${number}`);
+
+  const calls = mock.calls.length;
+  await command(id, "approve", `${number} looked at the diff`);
+  await answerForm(id, { answer: "approve" });
+  await until("the approval", async () => (await inbox(id)).some((text) => text.startsWith(`You approved PR ${number}`)));
+  expect((await inbox(id)).join("\n")).toContain("Verdict: PASS");
+  expect(mock.calls.length).toBe(calls);
+  expect(await shell(id, `gh pr merge ${number}`)).toStartWith("completed");
+
+  writeFileSync(join(tree, "src/auth/token.ts"), "2\n");
+  await git(tree, "commit", "-qam", "more");
+  await publish(number, tree);
+  await submit(tree, number);
+  expect(await shell(id, `gh pr merge ${number}`)).toContain("the user has not approved it");
+}, 60_000);
+
+test("without a yes there is no approval, and a verifier's mark counts as sensitive", async () => {
+  const { number, tree } = await openPullRequest();
+  const id = await openPstack();
+  await submit(tree, number, { sensitive: "Guests can now open the admin page." });
+  await submit(tree, number);
+  expect(await shell(id, `gh pr merge ${number}`)).toContain("Guests can now open the admin page.");
+  await command(id, "approve", String(number));
+  await answerForm(id, { answer: "wait" });
+  await Bun.sleep(500);
+  expect(await shell(id, `gh pr merge ${number}`)).toContain("the user has not approved it");
+  // Skipping the verdict does not approve.
+  await command(id, "skip-gate", `${number} seen`);
+  expect(await shell(id, `gh pr merge ${number}`)).toContain("the user has not approved it");
+}, 60_000);
+
+test("failed checks stop a merge, and run again only once", async () => {
+  const { number, tree } = await openPullRequest();
+  const id = await openPstack();
+  await submit(tree, number);
+  const checks = [{ name: "test", status: "COMPLETED", conclusion: "FAILURE" }, { name: "build", status: "COMPLETED", conclusion: "SUCCESS" }];
+  await publish(number, tree, checks);
+  expect(await shell(id, `gh pr merge ${number}`)).toContain("1 of its checks failed");
+  // The fake `gh` reads the attempt from the run's number.
+  expect(await shell(id, "gh run rerun 1 --failed")).toStartWith("completed");
+  expect(await shell(id, "gh run rerun 2 --failed")).toContain("already ran again once");
+  await publish(number, tree, checks, { required: [{ name: "build" }] });
+  expect(await shell(id, `gh pr merge ${number}`)).toStartWith("completed");
+}, 60_000);
+
+test("a bug gets one pull request, and a feature can have more", async () => {
+  const first = await openPullRequest({ "shared.txt": "1\n" }, { title: "fix: the total", body: "Fixes #77", files: [{ path: "shared.txt" }] });
+  const { tree } = await openPullRequest({ "shared.txt": "2\n" });
+  const id = await openPstack();
+  const create = (rest: string) => shell(id, `cd ${tree} && gh pr create ${rest}`);
+  const second = await create("--title 'fix(cart): the total' --body \"$(cat <<'EOF'\nCloses #77\nEOF\n)\"");
+  expect(second).toStartWith("error");
+  expect(second).toContain(`https://github.com/o/r/pull/${first.number}`);
+  expect(await create("--title 'feat: part two' --body 'Closes #77'")).toStartWith("completed");
+  expect(await create("--title 'fix: another' --body 'Closes #78'")).toStartWith("completed");
+  const warned = await create("--title 'fix: no issue' --body none");
+  expect(warned).toStartWith("completed");
+  expect(warned).toContain("touch the same files");
+}, 60_000);
+
+test("/pstack:review lists what waits for the user, and what happened", async () => {
+  const sensitive = await openPullRequest({ "billing.ts": "1\n" });
+  const ready = await openPullRequest();
+  const unverified = await openPullRequest();
+  const id = await openPstack();
+  await Promise.all([sensitive, ready].map(({ tree, number }) => submit(tree, number)));
+  await shell(id, `gh pr merge ${unverified.number}`);
+  const calls = mock.calls.length;
+  const review = async () => {
+    const before = (await inbox(id)).length;
+    await command(id, "review");
+    const text = await until("the review", async () => (await inbox(id)).slice(before)[0]);
+    const parts = text.split(/^(?=\S.*: (?:\d+|none)$)/m);
+    const part = (title: string) => parts.find((item) => item.startsWith(title))!;
+    return { approval: part("Waiting"), ready: part("Verified"), stuck: part("Not ready"), events: part("Stopped") };
+  };
+  const first = await review();
+  expect(first.approval).toContain(`PR ${sensitive.number},`);
+  expect(first.approval).toContain("billing.ts");
+  expect(first.ready).toContain(`PR ${ready.number},`);
+  expect(first.ready).toContain("evidence: ");
+  expect(first.stuck).toContain(`PR ${unverified.number},`);
+  expect(first.events).toContain(`the merge of PR ${unverified.number}: no verifier has checked it`);
+  expect(mock.calls.length).toBe(calls);
+  const second = await review();
+  expect(second.approval).toBe(first.approval);
+  expect(second.events).toStartWith("Stopped");
+  expect(second.events).toContain("none");
 }, 60_000);

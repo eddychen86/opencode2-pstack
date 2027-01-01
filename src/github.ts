@@ -9,10 +9,10 @@ export type PullRequest = {
   state: "OPEN" | "CLOSED" | "MERGED";
   headRefOid: string;
   baseRefName: string;
-  statusCheckRollup: { status?: string; conclusion?: string; state?: string }[];
+  statusCheckRollup: { /** Of a check run. */ name?: string; /** Of a commit status. */ context?: string; status?: string; conclusion?: string; state?: string }[];
 };
 /** A pull request with what its merge would bring in. */
-export type Change = PullRequest & { /** `host/owner/repo`, without github.com. */ repo: string; base: string; /** Identifies the content of the change, apart from where it sits. */ patch: string };
+export type Change = PullRequest & { /** `host/owner/repo`, without github.com. */ repo: string; base: string; files: string[]; /** Identifies the content of the change, apart from where it sits. */ patch: string };
 
 export function run(program: string, args: string[], cwd: string, input?: string): Promise<string> {
   return new Promise((done, fail) => {
@@ -60,7 +60,8 @@ export async function readChange(cwd: string, pr: PullRequest): Promise<Change> 
   await run("git", ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", remote, `refs/pull/${pr.number}/head`, `refs/heads/${pr.baseRefName}`], cwd);
   const from = (await run("git", ["merge-base", base, pr.headRefOid], cwd)).trim();
   const diff = await run("git", ["diff-tree", "-r", "-p", "--binary", "--no-renames", from, pr.headRefOid], cwd);
-  return { ...pr, repo: repoOf(pr.url), base, patch: patchOf(diff) };
+  const names = await run("git", ["diff-tree", "-r", "-z", "--name-only", "--no-renames", from, pr.headRefOid], cwd);
+  return { ...pr, repo: repoOf(pr.url), base, files: names.split("\0").filter(Boolean), patch: patchOf(diff) };
 }
 
 /** A file of a commit, or undefined when the commit does not have it. */
@@ -74,6 +75,33 @@ export function checksProblem({ statusCheckRollup }: Pick<PullRequest, "statusCh
   const failed = results.filter((result) => ["FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"].includes(result));
   if (failed.length) return `${failed.length} of its checks failed`;
   return results.every(isPassed) ? undefined : "its checks are still running";
+}
+
+/** The checks that GitHub requires, or all of them when it requires none. An optional check that fails does not stop a merge. */
+export async function neededChecks(cwd: string, { url, statusCheckRollup }: PullRequest): Promise<PullRequest["statusCheckRollup"]> {
+  const text = await run("gh", ["pr", "checks", url, "--required", "--json", "name"], cwd).catch(() => "[]");
+  const required = new Set((JSON.parse(text || "[]") as { name: string }[]).map(({ name }) => name));
+  const needed = statusCheckRollup.filter(({ name, context }) => required.has(name ?? context ?? ""));
+  return needed.length ? needed : statusCheckRollup;
+}
+
+export type Listed = { number: number; url: string; title: string; body: string; mergedAt?: string; files?: { path: string }[] };
+export async function listPullRequests(cwd: string, state: "open" | "merged", fields: (keyof Listed)[], repo?: string): Promise<Listed[]> {
+  return JSON.parse(await run("gh", ["pr", "list", "--state", state, "--limit", "50", ...(repo ? ["--repo", repo] : []), "--json", fields.join(",")], cwd)) as Listed[];
+}
+
+/** How often a run of the checks has started, the first time included. */
+export async function attemptOf(cwd: string, { run: id, job, repo }: { run?: string; job?: string; repo?: string }): Promise<number> {
+  const args = ["run", "view", ...(job ? ["--job", job] : [id!]), ...(repo ? ["--repo", repo] : []), "--json", "attempt"];
+  return (JSON.parse(await run("gh", args, cwd)) as { attempt: number }).attempt;
+}
+
+/** What this branch adds to the default branch. */
+export async function branchWork(cwd: string): Promise<{ subject: string; messages: string; files: string[] }> {
+  const range = `refs/remotes/origin/${await defaultBranch(cwd)}`;
+  const git = (...args: string[]) => run("git", args, cwd).catch(() => "");
+  const messages = await git("log", "--reverse", "--format=%B", `${range}..HEAD`);
+  return { subject: messages.split("\n")[0], messages, files: (await git("diff", "--name-only", "-z", `${range}...HEAD`)).split("\0").filter(Boolean) };
 }
 
 /** The branch that a push to `remote` must not change without a check, or undefined when the gate does not cover this push. */
