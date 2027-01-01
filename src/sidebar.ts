@@ -78,10 +78,10 @@ export function showSidebar(context: Context, choosePreset: () => unknown) {
       const { base, muted, feedback } = context.theme.text;
       const { model, effort, backups } = modelLine(ref, seats);
       return box(
-        { paddingLeft: 2, onMouseUp: () => ui.router.navigate({ type: "session", sessionID: id }) },
+        { paddingLeft: 1, onMouseUp: () => ui.router.navigate({ type: "session", sessionID: id }) },
         row({ justifyContent: "flex-start" }, line(feedback.success.base, () => FRAMES[frame()]), line(base, title, { flexShrink: 1 })),
-        row({ paddingLeft: 4 }, line(muted, model, { flexShrink: 1 }), line(muted, effort)),
-        backups ? line(muted, backups, { marginLeft: 4 }) : undefined,
+        row({ paddingLeft: 1 }, line(muted, model, { flexShrink: 1 }), line(muted, effort)),
+        backups ? line(muted, backups, { marginLeft: 1 }) : undefined,
       );
     };
 
