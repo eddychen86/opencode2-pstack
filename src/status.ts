@@ -13,8 +13,11 @@ export type Status = {
   /** Where the models come from. */
   source: "preset" | "old file" | "defaults";
   roles: { role: string; seats: Seat[] }[];
+  /** The role of each subagent in the question, when it has one. */
+  working: { id: string; role: string }[];
   problems: string[];
 };
+export type Question = { sessionID: string; /** The subagents that run now. */ subagents: string[] };
 
 const text = { type: "string" } as const;
 const list = (items: object) => ({ type: "array", items }) as const;
@@ -24,7 +27,7 @@ export const STATUS = {
   id: "opencode2-pstack.status",
   methods: {
     read: {
-      input: object({ sessionID: text }),
+      input: object({ sessionID: text, subagents: list(text) }),
       output: object(
         {
           active: { type: "boolean" },
@@ -33,6 +36,7 @@ export const STATUS = {
           standard: text,
           source: { enum: ["preset", "old file", "defaults"] },
           roles: list(object({ role: text, seats: list(list(text)) })),
+          working: list(object({ id: text, role: text })),
           problems: list(text),
         },
         ["mode", "preset", "standard"],

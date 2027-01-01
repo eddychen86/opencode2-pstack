@@ -16,8 +16,9 @@ import { createPrevention } from "./prevention.ts";
 import { type AvailableModel, COORDINATOR_ROLE, FALLBACK, findProblems, parseRoles, resolveChain } from "./models.ts";
 import { choosePreset, type Config, hasOnlySettings, parseConfig } from "./presets.ts";
 import { loadedSkills, resumeNote } from "./resume.ts";
+import { roleOf, roleOfModel } from "./role.ts";
 import { createStart } from "./start.ts";
-import { STATUS, type Status } from "./status.ts";
+import { type Question, STATUS, type Status } from "./status.ts";
 import { parseCommand, TODO_FILE } from "./tasks.ts";
 import { worktreeOf, worktreeProblem } from "./worktree.ts";
 
@@ -87,6 +88,8 @@ export default Plugin.define({
       const text = existsSync(MODELS_FILE) ? readFileSync(MODELS_FILE, "utf8") : undefined;
       return text === undefined || hasOnlySettings(text) ? undefined : parseConfig(text, defaults.keys());
     };
+    const roleKey = (sessionID: string) => `role:${sessionID}`;
+    const noteRole = (sessionID: string, role: string) => ctx.storage.set(roleKey(sessionID), role);
     const presetKey = (sessionID: string) => `preset:${sessionID}`;
 
     /** The preset that the user chose for this session, or for the session that started it. */
@@ -133,7 +136,7 @@ export default Plugin.define({
           ? `They come from \`${OLD_MODELS_FILE}\`, the models file of an earlier version. It counts until the models file exists.`
           : "The user has not run `/pstack:setup-pstack`, so these are the skill defaults.";
       const report = problems.length ? `\n\nTell the user about these problems in the models file:\n\n${problems.map((problem) => `- ${problem}`).join("\n")}` : "";
-      return `Role models. ${origin}\n\n${lines.join("\n")}${report}`;
+      return `Role models. ${origin} Put \`Role: <role>\` on a line of its own in the brief of every subagent that you start for one of them.\n\n${lines.join("\n")}${report}`;
     }
 
     /** The session that the user talks to. */
@@ -153,7 +156,7 @@ export default Plugin.define({
       if (model.includes("/")) return model;
       const { model: own } = await ctx.session.get({ sessionID });
       return own && toRef(own);
-    });
+    }, noteRole);
     const workerRules = join(PSTACK, "skills/poteto-mode/worker.md");
 
     const prevention = createPrevention(ctx, {
@@ -571,7 +574,18 @@ export default Plugin.define({
       if ((await where()) !== target) throw new Error(`pstack did not start the subagent: OpenCode did not move it to \`${path}\`.`);
     }
 
+    /** Keeps the role of a subagent for the sidebar: the one in its brief, else the only one that starts on its model. */
+    async function findRole(sessionID: string, brief: string) {
+      const { parentID, model } = await ctx.session.get({ sessionID });
+      if (!parentID || !(await active(parentID))) return;
+      const { roles } = await seatsOf(parentID);
+      const named = roleOf(brief, roles.map(({ role }) => role));
+      const role = named ?? ((await ctx.storage.get(roleKey(sessionID))) ? undefined : roleOfModel(model && toRef(model), roles));
+      if (role) await noteRole(sessionID, role);
+    }
+
     await ctx.session.hook("prompt", async ({ sessionID, prompt }) => {
+      await findRole(sessionID, prompt.text).catch((error) => console.error("pstack role:", error));
       const worktree = worktreeOf(prompt.text);
       if (worktree) {
         const { parentID } = await ctx.session.get({ sessionID });
@@ -623,7 +637,7 @@ export default Plugin.define({
     });
 
     /** What the sidebar of the terminal shows. */
-    async function status(sessionID: string): Promise<Status> {
+    async function status({ sessionID, subagents }: Question): Promise<Status> {
       const { chosen, preset, standard, problems, roles } = await seatsOf(sessionID);
       const { agent } = await ctx.session.get({ sessionID });
       const mode = (await noodle.covers(sessionID)) ? "noodle" : agent === COORDINATOR ? "coordinator" : undefined;
@@ -634,10 +648,11 @@ export default Plugin.define({
         ...(standard ? { standard } : {}),
         source: preset ? "preset" : chosen.size ? "old file" : "defaults",
         roles,
+        working: (await Promise.all(subagents.map(async (id) => ({ id, role: await ctx.storage.get(roleKey(id)) })))).filter((item): item is { id: string; role: string } => typeof item.role === "string"),
         problems,
       };
     }
-    await ctx.rpc.register(STATUS, { read: (input) => status((input as { sessionID: string }).sessionID) });
+    await ctx.rpc.register(STATUS, { read: (input) => status(input as Question) });
 
     /** An installed copy of the same pstack skill is not a clash. */
     const isForeign = (skill: Source, installed?: { content: string }) => installed !== undefined && installed.content.trim() !== skill.body;

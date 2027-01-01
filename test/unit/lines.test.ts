@@ -1,15 +1,17 @@
 import { expect, test } from "bun:test";
-import { helpersOf, seatLines } from "../../src/lines.ts";
+import { modelLine, tasksOf } from "../../src/lines.ts";
 
-test("a role shows its models without the provider, its backups, and equal seats once", () => {
-  expect(seatLines([["a/opus#high", "b/sol"], ["openrouter/x/y"]])).toEqual([{ model: "opus", effort: "high", backups: "+1 backup" }, { model: "x/y", effort: "", backups: "" }]);
-  expect(seatLines([["inherit-parent"], ["inherit-parent (opus is not available here)"], ["a/opus"]]).map(({ model }) => model)).toEqual(["session's model ×2", "opus"]);
+test("a model line has no provider, and counts the backups that are left", () => {
+  const seats = [["a/x#high", "b/y", "c/z"], ["a/w"]];
+  expect(modelLine("a/x#high", seats)).toEqual({ model: "x", effort: "high", backups: "+2 backups" });
+  expect(modelLine("b/y", seats)).toEqual({ model: "y", effort: "", backups: "+1 backup" });
+  expect(modelLine("openrouter/v/other#low", seats)).toEqual({ model: "v/other", effort: "low", backups: "" });
+  expect(modelLine(undefined, seats).model).toBe("session's model");
 });
 
-test("subagents show the model they are on: the running ones first, then the last finished ones", () => {
-  const session = (id: string, created: number) => ({ id, agent: "pstack:verifier", model: { providerID: "a", id: "opus", variant: "default" }, time: { created } });
-  const sessions = [session("main", 0), ...Array.from({ length: 8 }, (_, index) => session(`s${index}`, index)), undefined];
-  const helpers = helpersOf(sessions, "main", (id) => (id === "s0" ? "running" : "idle"));
-  expect(helpers.map(({ id }) => id)).toEqual(["s0", "s7", "s6", "s5", "s4", "s3"]);
-  expect(helpers[0]).toEqual({ id: "s0", agent: "verifier", model: "a/opus", isRunning: true });
+test("only the subagents that run now are tasks, the oldest first", () => {
+  const session = (id: string, created: number) => ({ id, title: `Task ${id}`, agent: "pstack:verifier", model: { providerID: "a", id: "opus", variant: "default" }, time: { created } });
+  const tasks = tasksOf([session("main", 0), session("new", 3), session("done", 2), session("old", 1), undefined], "main", (id) => (id === "done" ? "idle" : "running"));
+  expect(tasks.map(({ id }) => id)).toEqual(["old", "new"]);
+  expect(tasks[0]).toEqual({ id: "old", title: "Task old", agent: "verifier", model: "a/opus" });
 });
