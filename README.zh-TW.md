@@ -75,11 +75,15 @@ npm install --omit=dev
 
 ### 合併關卡
 
-在使用 pstack 的 session 中，PR 要先經過另一個代理驗證並附上證據，代理才能合併。改到敏感檔案時，還需要你核准。[運作方式與設定](./docs/zh-TW/merge-gate.md)。
+在使用 pstack 的 session 中，PR 要先經過另一個代理驗證並附上證據，代理才能合併。改到敏感檔案時，還需要你核准。改到使用者介面時會盡量附上錄影，也可以自行開啟 Bombadil 隨機測試介面，或擋下讓 lint 違規變多的改動。[運作方式與設定](./docs/zh-TW/merge-gate.md)。
 
 ### 自動防再犯
 
 修好 bug 後，自動找出其他地方的相同錯誤，並開 PR 讓它不能再發生。[運作方式與設定](./docs/zh-TW/repeated-mistakes.md)。
+
+### 每週報告
+
+開啟後，plugin 每週記錄一次 PR 的狀況，例如有多少個被還原。只給你看，不給代理看。[報告內容](./docs/zh-TW/weekly-report.md)。
 
 ### 主管代理
 
@@ -113,6 +117,7 @@ Agent 存取 plugin 自己的資料夾時，不會跳出權限詢問。它的子
 | [模型與備援](./docs/zh-TW/models.md) | preset、角色，以及模型失敗時的處理 |
 | [合併關卡](./docs/zh-TW/merge-gate.md) | 驗證結果、證據、核准和設定 |
 | [自動防再犯](./docs/zh-TW/repeated-mistakes.md) | 修 bug 後的搜尋、防護和設定 |
+| [每週報告](./docs/zh-TW/weekly-report.md) | 統計哪些項目，以及如何開啟 |
 | [主管代理](./docs/zh-TW/coordinator.md) | 把包含多項工作的目標分派給開發代理 |
 | [noodle 模式](./docs/zh-TW/noodle-mode.md) | 使用方式，以及 `todos.md`、GitHub、Linear、Jira 的設定 |
 | [運作方式](./docs/zh-TW/how-it-works.md) | Cursor 名稱如何對應到 OpenCode，附圖解 |

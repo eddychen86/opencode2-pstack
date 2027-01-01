@@ -1,5 +1,4 @@
 // After a bug fix passes: finds the same mistake elsewhere, and has a worker make it impossible once it has happened twice.
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Plugin } from "@opencode/plugin";
 import { GUARD_PREFIX, isBugFix } from "./boundaries.ts";
@@ -8,15 +7,13 @@ import { projectOf } from "./log.ts";
 import { addEntries, type Entry, type Mistake, needsGuard, readMistakes, type Report } from "./mistakes.ts";
 import type { Settings } from "./settings.ts";
 import type { Start } from "./start.ts";
+import { HOUR, WEEK } from "./weekly.ts";
 
 type Context = Parameters<Parameters<typeof Plugin.define>[0]["setup"]>[0];
 /** What a scout looks at. `rootID` is the session that hears about it. */
 type Assignment = { commit: string; source: string; rootID: string };
 /** The one guard that a project works on. */
 type Active = { mistake: string; branch: string; at: string };
-
-const HOUR = 3_600_000;
-const WEEK = 7 * 24 * HOUR;
 
 type Options = {
   data: string;
@@ -117,14 +114,9 @@ export function createPrevention(ctx: Context, { data, scout, worker, workerRule
   const later = (sessionID: string, work: () => Promise<unknown>) =>
     void work().catch((error) => tell(sessionID, `pstack could not go on with its search for repeated mistakes: ${error instanceof Error ? error.message : error}`).catch(() => {}));
 
-  const isMain = async (cwd: string) => {
-    const [own, shared] = (await run("git", ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"], cwd)).trim().split("\n");
-    return own === shared;
-  };
-
   /** Looks at the last week of commits, when the user turned that on and there is something new. */
   async function scan(directory: string) {
-    if (!(await isMain(directory).catch(() => false)) || !(await settings(directory)).prevention.weeklyScan) return;
+    if (!(await settings(directory)).prevention.weeklyScan) return;
     const key = `prevent:${await projectOf(directory)}:scan`;
     const last = (await ctx.storage.get(key)) as { at: string; commit: string } | undefined;
     if (last && Date.now() - Date.parse(last.at) < WEEK) return;
@@ -187,16 +179,6 @@ export function createPrevention(ctx: Context, { data, scout, worker, workerRule
     /** Starts what waited for the last guard. */
     advance: (sessionID: string) => later(sessionID, async () => advance((await rootOf(sessionID)).id)),
 
-    /** Checks each hour whether the weekly look is due. Returns what stops it. */
-    watch(directory: string) {
-      if (!existsSync(directory)) return () => {};
-      const look = () => void scan(directory).catch((error) => console.error("pstack weekly look:", error));
-      const first = setTimeout(look, 5_000);
-      const each = setInterval(look, HOUR);
-      return () => {
-        clearTimeout(first);
-        clearInterval(each);
-      };
-    },
+    scan,
   };
 }

@@ -42,7 +42,7 @@
 | `/pstack:blast-radius` | 實際執行程式，找出改動可能弄壞的其他地方 |
 | `/pstack:tdd` | 先寫會失敗的測試，再修改程式 |
 | `/pstack:evidence` | 顯示 PR 的狀態、驗證結果和證據位置 |
-| `/pstack:review` | 列出等你處理的 PR，以及上次查看之後發生的事 |
+| `/pstack:review` | 列出等你處理的 PR，以及上次查看之後發生的事，並顯示最新[每週報告](./weekly-report.md)的位置 |
 | `/pstack:approve` | 核准改到敏感檔案的 PR |
 | `/pstack:skip-gate` | 讓一個 PR 不經驗證就能合併 |
 | `/pstack:benchmark-checklist` | 採信效能數據前，先檢查量測是否可靠 |

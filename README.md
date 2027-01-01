@@ -75,11 +75,15 @@ Choose a model and an effort for each role, in presets that you switch with `/ps
 
 ### Merge gate
 
-In a pstack session, an agent can merge a pull request only after another agent has verified it, with evidence. Changes to sensitive files also need your approval. [How the gate works, and its settings](./docs/en/merge-gate.md).
+In a pstack session, an agent can merge a pull request only after another agent has verified it, with evidence. Changes to sensitive files also need your approval. Changes to a user interface come with a recording where that is possible, and you can turn on random UI testing with Bombadil, or stop changes that add lint violations. [How the gate works, and its settings](./docs/en/merge-gate.md).
 
 ### Repeated mistakes
 
 After a bug fix, the plugin searches for the same mistake elsewhere, and opens a pull request that makes it impossible. [How it works, and its settings](./docs/en/repeated-mistakes.md).
+
+### Weekly report
+
+When you turn it on, the plugin writes down once a week how the pull requests went, such as how many were reverted. Only you see it, not the agents. [What is in it](./docs/en/weekly-report.md).
 
 ### Coordinator
 
@@ -113,6 +117,7 @@ The plugin lets agents reach its own folder without a permission prompt. Its own
 | [Models and backups](./docs/en/models.md) | Presets, roles, and what happens when a model fails |
 | [Merge gate](./docs/en/merge-gate.md) | Verdicts, evidence, approvals, and settings |
 | [Repeated mistakes](./docs/en/repeated-mistakes.md) | The search after a bug fix, the guard, and settings |
+| [Weekly report](./docs/en/weekly-report.md) | What it counts, and how to turn it on |
 | [Coordinator](./docs/en/coordinator.md) | Handing a goal with several tasks to workers |
 | [Noodle mode](./docs/en/noodle-mode.md) | Usage, and the settings for `todos.md`, GitHub, Linear, and Jira |
 | [How it works](./docs/en/how-it-works.md) | From Cursor's names to OpenCode's, with diagrams |

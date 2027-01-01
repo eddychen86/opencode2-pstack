@@ -4,7 +4,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Plugin } from "@opencode/plugin";
 import { GUARD_PREFIX, isBugFix, issuesOf, sensitiveFiles } from "./boundaries.ts";
-import { currentVerdict, evidenceFolder, evidenceProblem, isPass, keepEvidence, type Submission, submissionProblem, type Verdict, writeRecord } from "./evidence.ts";
+import { currentVerdict, evidenceFolder, evidenceProblem, isPass, keepEvidence, lintProblem, missingAnswer, type Submission, submissionProblem, type Verdict, writeRecord } from "./evidence.ts";
 import { attemptOf, BRANCH, branchWork, type Change, checksProblem, currentBranch, defaultBranch, findPullRequest, listPullRequests, nameOf, neededChecks, readBranch, readChange, readFileAt, repoOf, run } from "./github.ts";
 import { projectOf } from "./log.ts";
 import { type Gate, type Mode, PROJECT_FILE, type Settings, readSettings } from "./settings.ts";
@@ -56,7 +56,7 @@ export function createGate(ctx: Context, { userFile, data, tell, passed, isNoodl
 
   /** Why this change is sensitive. A verifier's mark stays on the pull request, whatever changes later. */
   async function sensitiveIn(change: Change, { sensitivePaths }: Gate): Promise<string[]> {
-    const marks = (await verdictsOn(change)).flatMap(({ sensitive }) => (sensitive ? [`the verifier says: ${sensitive}`] : []));
+    const marks = (await verdictsOn(change)).flatMap(({ sensitive, lint }) => [...(sensitive ? [`the verifier says: ${sensitive}`] : []), ...(lint?.weakened ? [`it weakens the lint rules: ${lint.weakened}`] : [])]);
     const guard = change.headRefName?.startsWith(GUARD_PREFIX) ? ["it adds a guard against a repeated mistake, and the user decides on those"] : [];
     return [...guard, ...sensitiveFiles(change.files, sensitivePaths).map((file) => `\`${file}\``), ...new Set(marks)];
   }
@@ -184,7 +184,7 @@ export function createGate(ctx: Context, { userFile, data, tell, passed, isNoodl
     const own = await run("gh", ["repo", "view", ...(repo ? [repo] : []), "--json", "nameWithOwner", "--jq", ".nameWithOwner"], cwd).then((name) => name.trim(), () => undefined);
     const issues = issuesOf({ title: title ?? work.subject, text: `${text}\n${work.messages}`, repo: own });
     // When the list fails, `gh pr create` fails for the same reason, and says why.
-    const list = (field: "body" | "files") => listPullRequests(cwd, "open", ["number", "url", "title", field], repo).catch(() => []);
+    const list = (field: "body" | "files") => listPullRequests(cwd, "open", ["number", "url", "title", field], { repo }).catch(() => []);
     if (issues.length) {
       const open = await list("body");
       const same = open.find((pr) => issuesOf({ title: pr.title, text: pr.body, repo: own }).some((issue) => issues.includes(issue)));
@@ -235,11 +235,21 @@ export function createGate(ctx: Context, { userFile, data, tell, passed, isNoodl
     await settle(sessionID, cwd, (await localSettings(cwd)).gate.merge, refuse("this merge", `it cannot check a merge through ${what}`, "Use `gh pr merge <number>`."));
   };
 
-  const describeVerdict = ({ result, sha, at, sessionID, model, report, evidence }: Verdict) => [
-    `Verdict: ${result} at ${sha.slice(0, 7)}, ${at}, session ${sessionID}${model ? `, ${model}` : ""}`,
-    report,
-    ...evidence.map(({ type, path }) => `- ${type}: ${path}`),
+  const notesOf = ({ noRecording, bombadil, lint, noLint }: Verdict) => [
+    ...(noRecording ? [`No recording: ${noRecording}`] : []),
+    ...(bombadil ? [`Bombadil: ${bombadil}`] : []),
+    ...(lint ? [`Lint violations: ${lint.base === undefined ? "" : `${lint.base} before, `}${lint.head} now (\`${lint.command}\`)`] : []),
+    ...(noLint ? [`No lint: ${noLint}`] : []),
   ];
+  const describeVerdict = (verdict: Verdict) => {
+    const { result, sha, at, sessionID, model, report, evidence } = verdict;
+    return [
+      `Verdict: ${result} at ${sha.slice(0, 7)}, ${at}, session ${sessionID}${model ? `, ${model}` : ""}`,
+      report,
+      ...notesOf(verdict),
+      ...evidence.map(({ type, path }) => `- ${type}: ${path}`),
+    ];
+  };
 
   return {
     /** Checks one tool call. Gives the input to run with, or throws to stop the call. */
@@ -280,6 +290,9 @@ export function createGate(ctx: Context, { userFile, data, tell, passed, isNoodl
       if (head !== change.headRefOid) throw new Error(`pstack did not record the verdict: this folder is at \`${head}\`, and the head of ${nameOf(change)} is \`${change.headRefOid}\`. Check out that commit, and verify it.`);
       const edited = (await run("git", ["status", "--porcelain", "--untracked-files=no"], cwd)).trim();
       if (edited) throw new Error(`pstack did not record the verdict: tracked files differ from the commit, so you did not verify the code that would land.\n${edited}`);
+      const settings = await settingsAt(cwd, change.base);
+      const missing = missingAnswer(submission, settings.gate) ?? (settings.gate.noNewLintViolations ? lintProblem(submission) : undefined);
+      if (missing) throw new Error(`pstack did not record the verdict: ${missing}.`);
       const { model } = await ctx.session.get({ sessionID });
       const at = new Date().toISOString();
       const folder = evidenceFolder(data, change, at);
@@ -296,7 +309,7 @@ export function createGate(ctx: Context, { userFile, data, tell, passed, isNoodl
       };
       writeRecord(folder, verdict);
       await ctx.storage.set(`${keyOf(change)}:verdict:${at}:${randomUUID()}`, verdict);
-      if (isPass(verdict)) passed(change, await settingsAt(cwd, change.base), sessionID);
+      if (isPass(verdict)) passed(change, settings, sessionID);
       return `Recorded ${verdict.result} on ${nameOf(change)} at ${head}. The evidence is in ${folder}. It stays on this machine, so describe it in the PR comment, and do not upload it.`;
     },
 
@@ -359,7 +372,8 @@ export function createGate(ctx: Context, { userFile, data, tell, passed, isNoodl
           if (!(await stored(`${keyOf({ repo: repoOf(url), number })}:`)).length) return { group: "stuck", line: `${name}\n  no verifier has checked it` };
           const change = await findChange(cwd, url);
           const problem = await changeProblem(cwd, change, (await settingsAt(cwd, change.base)).gate);
-          const evidence = currentVerdict(await verdictsOn(change), change)?.evidence.map(({ path }) => `\n  evidence: ${path}`).join("") ?? "";
+          const verdict = currentVerdict(await verdictsOn(change), change);
+          const evidence = verdict ? [...verdict.evidence.map(({ path }) => `evidence: ${path}`), ...notesOf(verdict)].map((text) => `\n  ${text}`).join("") : "";
           if (!problem) return { group: "ready", line: name + evidence };
           return { group: problem.approval ? "approval" : "stuck", line: `${name}\n  ${problem.why}${evidence}` };
         } catch (error) {
@@ -415,8 +429,8 @@ export function createGate(ctx: Context, { userFile, data, tell, passed, isNoodl
     },
 
     /** What a verifier needs to know from the settings. */
-    async driver(sessionID: string) {
-      return (await localSettings(await directoryOf(sessionID))).gate.uiDriver;
+    async checks(sessionID: string) {
+      return (await localSettings(await directoryOf(sessionID))).gate;
     },
   };
 }

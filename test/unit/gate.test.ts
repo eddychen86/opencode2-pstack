@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { SENSITIVE } from "../../src/boundaries.ts";
-import { currentVerdict, type Verdict } from "../../src/evidence.ts";
+import { currentVerdict, lintProblem, missingAnswer, type Submission, type Verdict } from "../../src/evidence.ts";
 import { pullRequestOf } from "../../src/gate.ts";
 import { checksProblem, patchOf, repoOf } from "../../src/github.ts";
 import { hasOnlySettings } from "../../src/presets.ts";
@@ -8,7 +8,7 @@ import { readSettings } from "../../src/settings.ts";
 
 test("the project's settings win over the user's, value by value", () => {
   const read = (...texts: (string | undefined)[]) => readSettings(texts.map((text, index) => ({ name: `file${index}`, text })));
-  expect(read(undefined, undefined).gate).toEqual({ merge: "block", onePrPerBug: "block", uiDriver: "playwright", ciReruns: 1, sensitivePaths: [...SENSITIVE] });
+  expect(read(undefined, undefined).gate).toEqual({ merge: "block", onePrPerBug: "block", uiDriver: "playwright", uiRecording: true, bombadil: false, noNewLintViolations: false, ciReruns: 1, sensitivePaths: [...SENSITIVE] });
   expect(read('{ "gate": { "merge": "off", "uiDriver": "browse" } }', '{ "gate": { "merge": "warn" }, } // ok').gate).toMatchObject({ merge: "warn", uiDriver: "browse" });
 });
 
@@ -24,6 +24,13 @@ test("reads what to do after a bug fix", () => {
   expect(read({ afterBugFix: "record", weeklyScan: true }).prevention).toEqual({ afterBugFix: "record", weeklyScan: true });
   expect(read({ afterBugFix: true, weekly: 1 })).toMatchObject({ prevention: { afterBugFix: "pr" }, problems: [expect.stringContaining('not "pr" or "record" or "off"'), expect.stringContaining("is not a setting")] });
   expect(read([]).problems).toEqual(["A: `prevention` is not an object."]);
+});
+
+test("the weekly report is off until the user turns it on", () => {
+  const read = (report: unknown) => readSettings([{ name: "A", text: JSON.stringify({ report }) }]);
+  expect(read({}).report).toEqual({ weekly: false });
+  expect(read({ weekly: true }).report).toEqual({ weekly: true });
+  expect(read({ weekly: "yes" })).toMatchObject({ report: { weekly: false }, problems: [expect.stringContaining("not true or false")] });
 });
 
 test("both files add sensitive paths, and only the user's takes a built-in one away", () => {
@@ -68,6 +75,29 @@ test("reads the pull request from a brief and from its address", () => {
   expect(pullRequestOf("See PR: 12")).toBeUndefined();
   expect(repoOf("https://github.com/o/r/pull/12")).toBe("o/r");
   expect(repoOf("https://git.example.com/o/r/pull/12")).toBe("git.example.com/o/r");
+});
+
+test("a pass on a user interface answers for the checks that are on, and nothing else has to", () => {
+  const missing = (values: Partial<Submission>, uiRecording = true, bombadil = false) =>
+    missingAnswer({ pr: "1", result: "PASS", surface: "ui", report: "x", evidence: [{ type: "screenshot", path: "/a.png" }], ...values }, { uiRecording, bombadil });
+  expect(missing({})).toContain("`noRecording`");
+  expect(missing({}, false)).toBeUndefined();
+  expect(missing({ noRecording: "No browser here." })).toBeUndefined();
+  expect(missing({ evidence: [{ type: "recording", path: "/a.webm" }] })).toBeUndefined();
+  for (const values of [{ result: "FAIL" }, { surface: "cli" }, { surface: "other" }] as const) expect(missing(values, true, true)).toBeUndefined();
+  expect(missing({}, false, true)).toContain("`gate.bombadil` is on");
+  expect(missing({ bombadil: "It did not run: no Chrome." }, false, true)).toBeUndefined();
+});
+
+test("a pass cannot add lint violations", () => {
+  const problem = (values: Partial<Submission>) => lintProblem({ pr: "1", result: "PASS", surface: "other", report: "x", evidence: [], ...values });
+  const lint = { command: "npm run lint", base: 3, head: 3, silenced: [] };
+  expect(problem({})).toContain("`noLint`");
+  for (const values of [{ lint }, { lint: { ...lint, head: 1 } }, { lint: { ...lint, base: undefined, head: 0 } }, { noLint: "The project has no linter." }, { result: "FAIL" }] as const) expect(problem(values as Partial<Submission>)).toBeUndefined();
+  expect(problem({ lint: { ...lint, head: 4 } })).toContain("from 3 to 4");
+  expect(problem({ lint: { ...lint, head: 4 }, noLint: "It is slow." })).toContain("from 3 to 4");
+  expect(problem({ lint: { ...lint, base: undefined } })).toContain("`lint.base` is missing");
+  expect(problem({ lint: { ...lint, silenced: ["a.ts:3"] } })).toContain("a.ts:3");
 });
 
 test("the newest verdict on the same content counts", () => {

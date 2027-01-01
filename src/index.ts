@@ -13,6 +13,7 @@ import { addRow, lastRows, logFile, ROW, type Row } from "./log.ts";
 import { REPORT, type Report } from "./mistakes.ts";
 import { createNoodle, isNoodle } from "./noodle.ts";
 import { createPrevention } from "./prevention.ts";
+import { createReport } from "./report.ts";
 import { type AvailableModel, COORDINATOR_ROLE, FALLBACK, findProblems, parseRoles, resolveChain } from "./models.ts";
 import { choosePreset, type Config, hasOnlySettings, parseConfig } from "./presets.ts";
 import { loadedSkills, resumeNote } from "./resume.ts";
@@ -21,6 +22,7 @@ import { createStart } from "./start.ts";
 import { type Question, STATUS, type Status } from "./status.ts";
 import { parseCommand, TODO_FILE } from "./tasks.ts";
 import { worktreeOf, worktreeProblem } from "./worktree.ts";
+import { eachHour } from "./weekly.ts";
 
 const PACKAGE = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PSTACK = join(PACKAGE, "vendor/pstack");
@@ -171,9 +173,12 @@ export default Plugin.define({
       tell,
     });
 
+    const report = createReport(ctx, { data: DATA_DIR, settings: gate.settings });
+
     async function activate(sessionID: string) {
       // A subagent keeps the preset it started on, so its backups still match its model when the parent switches.
-      const { parentID } = await ctx.session.get({ sessionID });
+      const { parentID, agent } = await ctx.session.get({ sessionID });
+      const checks = await gate.checks(sessionID);
       const preset = parentID ? (await readModels(sessionID)).preset : undefined;
       if (preset && !(await ctx.storage.get(presetKey(sessionID)))) await ctx.storage.set(presetKey(sessionID), preset);
       const session = [
@@ -183,7 +188,10 @@ export default Plugin.define({
         `- This session's ID is \`${sessionID}\`.`,
         `- The models file is \`${MODELS_FILE}\`.`,
         `- The run's decision log is \`${await logOf(sessionID)}\`.`,
-        `- The browser tool for checks is \`${await gate.driver(sessionID)}\`.`,
+        `- The browser tool for checks is \`${checks.uiDriver}\`.`,
+        ...(agent === VERIFIER && checks.uiRecording ? ["- Recordings of user interfaces are on."] : []),
+        ...(agent === VERIFIER && checks.bombadil ? [`- Bombadil is on. For a web page or a full-screen terminal program, read \`${join(PACKAGE, "docs/bombadil.md")}\`, and follow it after your own checks.`] : []),
+        ...(agent === VERIFIER && checks.noNewLintViolations ? [`- Lint violations must not increase. Read \`${join(PACKAGE, "docs/lint.md")}\`, and follow it as part of the project's own checks.`] : []),
         "",
         await models(sessionID),
       ].join("\n");
@@ -470,6 +478,9 @@ export default Plugin.define({
         const tasks = await noodle.report(sessionID);
         if (tasks) await tell(sessionID, tasks);
         await tell(sessionID, await gate.review(sessionID).catch((error) => `pstack cannot list the pull requests: ${error.message}.`));
+        // Its place, and not its numbers, because the agents of this session read what is here.
+        const weekly = await report.latest((await ctx.session.get({ sessionID })).location.directory);
+        if (weekly) await tell(sessionID, `The weekly report, for the user only: ${weekly}`);
       },
     });
 
@@ -722,10 +733,10 @@ export default Plugin.define({
     });
 
     const stopNoodle = await noodle.resume();
-    const stopWatch = prevention.watch(ctx.location.directory);
+    const stops = [eachHour(ctx.location.directory, "weekly look", prevention.scan), eachHour(ctx.location.directory, "weekly report", report.writeWhenDue)];
     return () => {
       stopNoodle();
-      stopWatch();
+      for (const stop of stops) stop();
     };
   },
 });
