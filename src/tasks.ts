@@ -6,8 +6,9 @@ import { issuesOf } from "./boundaries.ts";
 import { listPullRequests, run } from "./github.ts";
 
 export const TODO_FILE = "todos.md";
-export type SourceName = "todo" | "github";
-export type Task = { id: string; title: string; body: string; url?: string; /** Why nobody may start it, when that is so. */ hold?: string };
+export const SOURCES = ["todo", "github", "linear", "jira"] as const;
+export type SourceName = (typeof SOURCES)[number];
+export type Task = { id: string; title: string; body: string; url?: string; /** An open pull request that says it is for this task. */ pr?: string; /** Why nobody may start it, when that is so. */ hold?: string };
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 8);
 
@@ -87,8 +88,8 @@ export async function readIssues(cwd: string, label: string, count: number): Pro
   const open = await listPullRequests(cwd, "open", ["number", "url", "title", "body"]);
   return Promise.all(chosen.map(async (issue) => {
     const pr = open.find(({ title, body }) => issuesOf({ title, text: body }).includes(`#${issue.number}`));
-    const hold = pr ? `${pr.url} is already open for it` : (await changedAfterLabel(cwd, issue.number, label)) ? `it was edited after it got \`${label}\`, so read it and set the label again` : undefined;
-    return { ...taskOf(issue), ...(hold ? { hold } : {}) };
+    const hold = (await changedAfterLabel(cwd, issue.number, label)) ? `it was edited after it got \`${label}\`, so read it and set the label again` : undefined;
+    return { ...taskOf(issue), ...(pr ? { pr: pr.url } : {}), ...(hold ? { hold } : {}) };
   }));
 }
 
@@ -130,11 +131,11 @@ export function parseCommand(text: string): Command {
   let stopAfter: number | undefined;
   while (words[0]?.startsWith("--")) {
     const flag = words.shift()!;
-    if (["--todo", "--github", "--auto"].includes(flag)) sources.push(flag.slice(2) as SourceName);
+    if ([...SOURCES, "auto"].some((name) => flag === `--${name}`)) sources.push(flag.slice(2) as SourceName);
     else if (flag === "--for") {
       stopAfter = durationOf(words.shift() ?? "");
       if (!stopAfter) return { action: "wrong", why: "`--for` needs a time, such as `--for 3h`" };
-    } else return { action: "wrong", why: `\`${flag}\` is not an option. The options: \`--todo\`, \`--github\`, \`--auto\`, and \`--for <time>\`` };
+    } else return { action: "wrong", why: `\`${flag}\` is not an option. The options: ${[...SOURCES, "auto"].map((name) => `\`--${name}\``).join(", ")}, and \`--for <time>\`` };
   }
   if (new Set(sources).size > 1) return { action: "wrong", why: `${sources.map((name) => `\`--${name}\``).join(" and ")} name more than one source, and noodle mode uses one at a time` };
   return { action: "start", ...(sources[0] ? { source: sources[0] } : {}), ...(stopAfter ? { stopAfter } : {}), extra: words.join(" ") };

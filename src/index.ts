@@ -543,7 +543,7 @@ export default Plugin.define({
     }));
     all.push({
       name: `${PREFIX}noodle-mode`,
-      description: `Take ready tasks from ${TODO_FILE} or GitHub one after the other, up to a verified pull request, such as /pstack:noodle-mode, --github, --for 3h, status, pause, resume, or stop`,
+      description: `Take ready tasks from ${TODO_FILE}, GitHub, Linear, or Jira one after the other, up to a verified pull request, such as /pstack:noodle-mode, --github, --linear, --jira, --auto, --for 3h, status, pause, resume, or stop`,
       execute: async ({ sessionID, prompt }) => runNoodle(sessionID, prompt.text),
     });
 
