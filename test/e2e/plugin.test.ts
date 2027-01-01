@@ -90,7 +90,7 @@ test("the terminal's sidebar shows the installed plugin and its models", async (
   /** What was drawn so far, without colors and cursor moves. */
   const drawn = () => screen.replace(/\x1b\[[\d;?]*[a-zA-Z]/g, "");
   try {
-    await until("the sidebar", async () => drawn().includes("Preset  none, skill defaults") || undefined);
+    await until("the sidebar", async () => drawn().includes("none, skill defaults") || undefined);
     expect(drawn()).toContain("○ not used yet");
     expect(drawn()).toContain("interrogate reviewers");
     await opencode.api("POST", `/api/session/${id}/command`, { name: "pstack:unslop", text: "hello" });

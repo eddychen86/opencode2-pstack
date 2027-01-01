@@ -6,7 +6,7 @@ Each version lists what it adds, changes, and fixes. **Breaking** marks a change
 
 ### Added
 
-- A `pstack` box in the terminal's sidebar. It shows whether pstack is in use in the session, the preset, the model of each role, and each subagent with the model that it really uses, also after a move to a backup. Problems in the models file show there too. Click the preset to change it. [What each line says](https://github.com/eddychen86/opencode2-pstack/blob/main/docs/en/models.md#see-it-in-the-sidebar).
+- A colored `pstack` box in the terminal's sidebar. It shows whether pstack is in use in the session, the preset, the model of each role, and each subagent with the model that it really uses, also after a move to a backup. Problems in the models file show there too. Click the preset to change it. [What each line says](https://github.com/eddychen86/opencode2-pstack/blob/main/docs/en/models.md#see-it-in-the-sidebar).
 
 ## 0.4.0-beta - 2027-01-01
 

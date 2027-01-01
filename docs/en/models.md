@@ -53,7 +53,7 @@ A `pstack-models.md` from an earlier version still works until `opencode2-pstack
 
 ## See it in the sidebar
 
-In the terminal, the sidebar of a session has a `pstack` box. It reads the server every two seconds, and calls no model.
+In the terminal, the sidebar of a session has a `pstack` box. Each role has its own color from your theme. It reads the server every two seconds, and calls no model.
 
 | Line | What it says |
 | --- | --- |
@@ -61,7 +61,7 @@ In the terminal, the sidebar of a session has a `pstack` box. It reads the serve
 | `Preset` | The preset of this session, and the default when that is another one. Click it to choose another |
 | `Mode` | Shown only for a coordinator, or while noodle mode runs in the project |
 | `!` | A problem in the models file, such as a model or variant that you do not have |
-| `Subagents` | The running ones (`●`) and the last five finished ones (`✓`), each with the model that its session is on now. After a move to a backup, that is the backup. Click one to open it |
+| `Subagents` | The running ones, with a moving spinner, and the last five finished ones (`✓`), each with the model that its session is on now. After a move to a backup, that is the backup. Click one to open it |
 | `Role models` | The model and effort of each role, and how many backups it has. `session's model` means the model of the session that starts the subagent |
 
 Click the title to fold the box. OpenCode hides the sidebar in a narrow terminal, and in the session of a subagent.

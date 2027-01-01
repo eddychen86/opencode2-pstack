@@ -5,6 +5,8 @@ type Model = { readonly providerID: string; readonly id: string; readonly varian
 type Session = { readonly id: string; readonly agent?: string; readonly model?: Model; readonly time: { readonly created: number } };
 export type Helper = { id: string; agent: string; model?: string; isRunning: boolean };
 
+/** A seat without a model of its own. */
+export const OWN_MODEL = "session's model";
 /** Finished subagents stay visible, so that a short one can still be checked. */
 const FINISHED = 5;
 
@@ -13,7 +15,7 @@ export const modelLine = (ref: string) => ref.slice(ref.indexOf("/") + 1).replac
 
 /** The first model of a seat, and how many backups it has. */
 export function seatLine([first, ...backups]: Seat): string {
-  const name = first.includes("/") ? modelLine(first) : "session's model";
+  const name = first.includes("/") ? modelLine(first) : OWN_MODEL;
   return backups.length ? `${name} +${backups.length} backup${backups.length > 1 ? "s" : ""}` : name;
 }
 
