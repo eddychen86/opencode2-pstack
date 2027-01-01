@@ -38,7 +38,7 @@ await context.close(); // Writes the file.
 
 Show the steps and what they lead to, not only the last screen. For a bug fix, record the base and the head. Keep it under a minute, leave passwords and real user data out, and look at a few frames or screenshots before you hand it in.
 
-When a recording is not possible, such as when no browser can be installed, take a screenshot, and say why in `noRecording`. When not even a screenshot is possible, say that there too, and hand in the output of what you ran instead. The change is still a `ui` change. That does not fail the change. When your brief says that only a recording counts, it does.
+A change to a page, a component, or a style is a `ui` change, also when it is small or when its script can run without a browser. When a recording is not possible, such as when no browser can be installed, take a screenshot, and say why in `noRecording`. When not even a screenshot is possible, say that there too, and hand in the output of what you ran instead. The change is still a `ui` change. That does not fail the change. When your brief says that only a recording counts, it does.
 
 A change to documents or settings alone needs only the checks that read them.
 

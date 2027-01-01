@@ -35,7 +35,7 @@ export const SUBMISSION = {
     surface: { type: "string", enum: Object.keys(NEEDED), description: "What the change touches, not how you checked it. `ui` when any screen changes, also when you could not open it, `cli` for a command line, `other` for the rest." },
     report: { type: "string", minLength: 1, description: "What you ran, and what you saw. For FAIL, how to see the failure." },
     sensitive: { type: "string", description: "Only when the change alters how people sign in, what they are allowed to do, or how a payment is taken: one sentence on what. A price or a discount is not a payment. The user must then approve it, and nobody can take the mark back." },
-    noRecording: { type: "string", minLength: 1, description: "Only for `ui` without a recording: one sentence on why there is none. The user sees it. Without a screenshot too, a log of what you ran instead is enough." },
+    noRecording: { type: "string", minLength: 1, description: "Only for `ui` without a recording: one sentence on why it was not possible. That other checks were enough is no reason. The user sees it. Without a screenshot too, a log of what you ran instead is enough." },
     bombadil: { type: "string", minLength: 1, description: "Only when `This session` says that Bombadil is on: what it found and how to see it, or why it did not run. It does not decide the result." },
     lint: {
       type: "object",
@@ -78,6 +78,16 @@ export function submissionProblem({ result, surface, evidence, noRecording }: Su
   }
   const needed: readonly EvidenceType[] = needsRecording && surface === "ui" ? ["recording"] : surface === "ui" && noRecording ? [...NEEDED.ui, "terminal", "test-output"] : NEEDED[surface];
   if (result !== "FAIL" && !evidence.some(({ type }) => needed.includes(type))) return `a pass on \`${surface}\` needs evidence of the type ${needed.map((type) => `\`${type}\``).join(" or ")}`;
+}
+
+const SCREEN = /\.(html?|css|s[ac]ss|less|vue|svelte|astro|[jt]sx)$/i;
+const NO_SCREEN = /(^|\/)(__tests__|tests?|e2e|fixtures?|docs)\/|\.(test|spec|stories)\.\w+$/i;
+
+/** Why this pass does not count when it calls a change to a screen something else, which would skip the recording. Some verifiers do that to save work, so the files decide. */
+export function surfaceProblem({ result, surface }: Submission, files: readonly string[]): string | undefined {
+  if (result === "FAIL" || surface === "ui") return;
+  const file = files.find((path) => SCREEN.test(path) && !NO_SCREEN.test(path));
+  if (file) return `it changes \`${file}\`, which is part of a user interface, so its surface is \`ui\`. Use the change in a browser and do the checks for user interfaces first. Only when that is not possible, say why in \`noRecording\``;
 }
 
 /** What a pass on a user interface still has to say about the checks that are on. An answer is enough, so a missing tool never stops a pass. */

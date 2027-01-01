@@ -211,6 +211,18 @@ test("a missing recording and a finding of Bombadil are shown, and do not stop t
   expect(await shell(id, `gh pr merge ${number}`)).toStartWith("completed");
 }, 60_000);
 
+test("a pass cannot call a changed page something else", async () => {
+  const { number, tree } = await openPullRequest({ "index.html": "<p>Hi</p>" });
+  expect((await submit(tree, number, { noRecording: "Not needed." })).result).toContain("it changes `index.html`");
+  const config = join(opencode.home, "config/opencode/opencode2-pstack.jsonc");
+  writeFileSync(config, '{ "gate": { "uiRecording": false } }');
+  try {
+    expect((await submit(tree, number)).result).toStartWith("completed");
+  } finally {
+    rmSync(config);
+  }
+}, 60_000);
+
 test("when lint violations must not increase, more of them stop a pass, and weaker rules need the user", async () => {
   const { number, tree } = await openPullRequest();
   const config = join(opencode.home, "config/opencode/opencode2-pstack.jsonc");

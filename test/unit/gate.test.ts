@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { SENSITIVE } from "../../src/boundaries.ts";
-import { currentVerdict, lintProblem, missingAnswer, type Submission, type Verdict } from "../../src/evidence.ts";
+import { currentVerdict, lintProblem, missingAnswer, surfaceProblem, type Submission, type Verdict } from "../../src/evidence.ts";
 import { pullRequestOf } from "../../src/gate.ts";
 import { checksProblem, patchOf, repoOf } from "../../src/github.ts";
 import { hasOnlySettings } from "../../src/presets.ts";
@@ -87,6 +87,14 @@ test("a pass on a user interface answers for the checks that are on, and nothing
   for (const values of [{ result: "FAIL" }, { surface: "cli" }, { surface: "other" }] as const) expect(missing(values, true, true)).toBeUndefined();
   expect(missing({}, false, true)).toContain("`gate.bombadil` is on");
   expect(missing({ bombadil: "It did not run: no Chrome." }, false, true)).toBeUndefined();
+});
+
+test("the changed files decide what is a user interface", () => {
+  const problem = (files: string[], values: Partial<Submission> = {}) => surfaceProblem({ pr: "1", result: "PASS", surface: "other", report: "x", evidence: [], ...values }, files);
+  for (const file of ["index.html", "src/Cart.tsx", "a/style.scss", "App.vue"]) expect(problem(["cart.js", file], { noRecording: "Not needed." })).toContain(`\`${file}\``);
+  expect(problem(["index.html"], { surface: "cli" })).toContain("surface is `ui`");
+  for (const values of [{ surface: "ui" }, { result: "FAIL" }] as const) expect(problem(["index.html"], values)).toBeUndefined();
+  expect(problem(["cart.js", "test/page.html", "src/Cart.test.tsx", "docs/a.css", "README.md"])).toBeUndefined();
 });
 
 test("a pass cannot add lint violations", () => {
