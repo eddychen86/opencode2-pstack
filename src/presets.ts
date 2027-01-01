@@ -24,6 +24,13 @@ function seatOf(value: unknown): string | undefined {
   return models.length && models.every((model) => model !== undefined) ? models.join(" -> ") : undefined;
 }
 
+/** True for a file that holds other settings and no presets. It says nothing about models. */
+export function hasOnlySettings(text: string): boolean {
+  const errors: ParseError[] = [];
+  const root: unknown = parse(text, errors, { allowTrailingComma: true });
+  return !errors.length && isObject(root) && "gate" in root && !("preset" in root) && !("presets" in root);
+}
+
 export function parseConfig(text: string, knownRoles: Iterable<string>): Config {
   const known = new Set([...knownRoles, FALLBACK]);
   const problems: string[] = [];

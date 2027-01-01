@@ -29,6 +29,7 @@ Subagents always run in the background and report when they go idle. After you l
 | `subagent_type: generalPurpose` | `agent: "pstack:generalPurpose"` |
 | `subagent_type: "poteto-agent"`, `"comment-sicko"` | `agent: "pstack:poteto-agent"`, `agent: "pstack:comment-sicko"` |
 | `readonly: true` | `agent: "pstack:generalPurpose-readonly"`. It keeps `shell`, so the brief also says "do not edit files", and you check `git status` afterward. |
+| A verifier that checks a pull request | `agent: "pstack:verifier"`. See Merging. |
 | `readonly: false` | `agent: "pstack:generalPurpose"` |
 | `environment: "cloud"` | A local worktree. Create it with `git worktree add` or `tools.opencode.worktree_create`, and name it in the brief, as in Worktrees below. |
 | `environment: "local"` | Omit. |
@@ -46,6 +47,23 @@ A subagent starts in this session's folder unless its brief names another one. F
 1. Create the worktree first. The main checkout does not count as one.
 2. Put `Worktree: <absolute path>` on a line of its own in the brief, and say that the worker may write only there. The plugin moves the worker into that folder and checks it before the worker's first step.
 3. When the call fails with `pstack did not start the subagent`, no work was done. Correct the path or create the worktree, then call again. Never remove the line to get past the error. When you cannot fix it, stop that worker's task and report it.
+
+## Merging
+
+In a pstack session, the plugin checks a merge before it runs. `gh pr merge` goes through only when `pstack:verifier`, an agent that did not write the code, has recorded a pass on the code as it is now. The plugin then pins the merge to that commit.
+
+| pstack | OpenCode |
+| --- | --- |
+| A verifier for a PR, one verifier per PR, a verify lane on a PR | `agent: "pstack:verifier"`, with `PR: <number or URL>` on a line of its own in the brief, and a worktree of its own at the PR's head. Give it the goal of the change and how to run the project, not your own conclusion. |
+| `PASS`, `PASS+NOTES`, `FAIL` | The verifier records it with a tool that no other agent has. A verdict in chat or in a PR comment does not count. |
+| Compare `git patch-id` after a rebase | The plugin does it. A rebase that leaves the change the same keeps the verdict, and then the PR's checks must pass again. Any other change needs a new verdict. |
+| `gh pr merge --auto`, merge-when-ready | Not available. Wait for the checks, then merge. |
+
+- Run each merge as `gh pr merge <number>` with the number written out: one per call, not in a loop, a script, or `gh api`.
+- Do not push to the default branch of a GitHub repository. Open a pull request.
+- When the plugin stops a merge, it says what is missing. Get that done. Never look for another way to merge, and never ask the user to turn the gate off.
+- `/pstack:skip-gate <PR>` lets one through, and only the user can run it. Name it when the user wants a merge that no verifier can check.
+- `/pstack:evidence <PR>` shows the user the state, the verdict, and the evidence.
 
 ## Models
 

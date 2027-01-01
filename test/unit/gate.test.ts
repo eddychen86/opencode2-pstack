@@ -1,0 +1,52 @@
+import { expect, test } from "bun:test";
+import { currentVerdict, type Verdict } from "../../src/evidence.ts";
+import { pullRequestOf } from "../../src/gate.ts";
+import { checksProblem, patchOf, repoOf } from "../../src/github.ts";
+import { hasOnlySettings } from "../../src/presets.ts";
+import { readGate } from "../../src/settings.ts";
+
+test("the project's settings win over the user's, value by value", () => {
+  const read = (...texts: (string | undefined)[]) => readGate(texts.map((text, index) => ({ name: `file${index}`, text })));
+  expect(read(undefined, undefined).gate).toEqual({ merge: "block", uiDriver: "playwright" });
+  expect(read('{ "gate": { "merge": "off", "uiDriver": "browse" } }', '{ "gate": { "merge": "warn" }, } // ok').gate).toEqual({ merge: "warn", uiDriver: "browse" });
+});
+
+test("a wrong setting keeps the safe value, and is named", () => {
+  const { gate, problems } = readGate([{ name: "A", text: '{ "gate": { "merge": "no", "marge": "off" } }' }, { name: "B", text: '{\n"gate": {\n' }]);
+  expect(gate.merge).toBe("block");
+  expect(problems).toEqual(['A: `gate.merge` is "no", not "block" or "warn" or "off".', "A: `gate.marge` is not a setting.", expect.stringContaining("B cannot be read")]);
+});
+
+test("a file with only gate settings says nothing about models", () => {
+  expect(hasOnlySettings('{ "gate": {} }')).toBe(true);
+  for (const text of ['{ "gate": {}, "presets": {} }', "{}", "{"]) expect(hasOnlySettings(text)).toBe(false);
+});
+
+test("the same change has the same patch wherever it sits, and any other change does not", () => {
+  const diff = (line: number, blob: string, text: string) => `diff --git a/x b/x\nindex ${blob}..${blob}1 100644\n--- a/x\n+++ b/x\n@@ -${line},2 +${line},3 @@ function f() {\n a\n+${text}\n b\n`;
+  expect(patchOf(diff(1, "abc", "new"))).toBe(patchOf(diff(90, "def", "new")));
+  expect(patchOf(diff(1, "abc", "new"))).not.toBe(patchOf(diff(1, "abc", "\tnew")));
+});
+
+test("checks count as passed only when all of them are done and none failed", () => {
+  const problem = (...statusCheckRollup: object[]) => checksProblem({ statusCheckRollup });
+  expect(problem()).toBeUndefined();
+  expect(problem({ status: "COMPLETED", conclusion: "SUCCESS" }, { status: "COMPLETED", conclusion: "SKIPPED" }, { state: "SUCCESS" })).toBeUndefined();
+  expect(problem({ status: "QUEUED", conclusion: "" })).toContain("running");
+  expect(problem({ state: "PENDING" })).toContain("running");
+  expect(problem({ status: "IN_PROGRESS" }, { state: "FAILURE" })).toContain("1 of its checks failed");
+});
+
+test("reads the pull request from a brief and from its address", () => {
+  expect(pullRequestOf("Check it.\nPR: https://github.com/o/r/pull/12\nMore.")).toBe("https://github.com/o/r/pull/12");
+  expect(pullRequestOf("PR: `#12`")).toBe("12");
+  expect(pullRequestOf("See PR: 12")).toBeUndefined();
+  expect(repoOf("https://github.com/o/r/pull/12")).toBe("o/r");
+  expect(repoOf("https://git.example.com/o/r/pull/12")).toBe("git.example.com/o/r");
+});
+
+test("the newest verdict on the same content counts", () => {
+  const verdicts = [["a", "3", "PASS"], ["b", "2", "FAIL"], ["b", "1", "PASS"]].map(([patch, at, result]) => ({ patch, at, result }) as Verdict);
+  expect(currentVerdict(verdicts, { patch: "b" })?.result).toBe("FAIL");
+  expect(currentVerdict(verdicts, { patch: "c" })).toBeUndefined();
+});

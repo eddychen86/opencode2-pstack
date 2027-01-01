@@ -66,14 +66,15 @@ npm install --omit=dev
 ## 內容
 
 - 66 個 skills，每個都有對應指令：pstack 全部 63 個，加上 cursor-team-kit 的 `deslop`、`control-ui`、`control-cli`。[查看清單](#skills)。
-- 子代理：`pstack:poteto-agent`、`pstack:comment-sicko`、`pstack:generalPurpose`、`pstack:generalPurpose-readonly`。
+- 子代理：`pstack:poteto-agent`、`pstack:verifier`、`pstack:comment-sicko`、`pstack:generalPurpose`、`pstack:generalPurpose-readonly`。
+- 合併關卡：在使用 pstack 的 session 中，PR 要先經過另一個代理驗證，代理才能合併。[詳細說明](#合併關卡)。
 - `/pstack:loop` 和 Benny 改用 OpenCode 內建的自動化。
 - [Adapter](./docs/adapter.md) 會把 Cursor 的名稱對應到 OpenCode，只加入有使用 pstack 的 session。
 - 每次對話壓縮後，會提醒模型該重新載入哪些 skills，讓長時間任務維持在 poteto-mode。
 
 Cursor 專屬功能會盡量用 OpenCode 現有的功能重組，做不到的才略過，並附上一行說明。[查看運作方式](#運作方式)。
 
-Agent 存取 plugin 自己的資料夾時，不會跳出權限詢問。它的子代理不能向你提問，其中唯讀的那個也不能編輯檔案或啟動子代理。除此之外不會更改任何權限。
+Agent 存取 plugin 自己的資料夾時，不會跳出權限詢問。它的子代理不能向你提問，其中唯讀代理和驗證代理也不能編輯檔案或啟動子代理。除此之外不會更改任何權限。
 
 ## Skills
 
@@ -116,6 +117,8 @@ Agent 存取 plugin 自己的資料夾時，不會跳出權限詢問。它的子
 | `/pstack:interrogate` | 讓多個模型設法找出改動或設計的漏洞 |
 | `/pstack:blast-radius` | 實際執行程式，找出改動可能弄壞的其他地方 |
 | `/pstack:tdd` | 先寫會失敗的測試，再修改程式 |
+| `/pstack:evidence` | 顯示 PR 的狀態、驗證結果和證據位置 |
+| `/pstack:skip-gate` | 讓一個 PR 不經驗證就能合併 |
 | `/pstack:benchmark-checklist` | 採信效能數據前，先檢查量測是否可靠 |
 | `/pstack:create-verification-skill` | 為專案產生 skill，像使用者一樣操作 app 來驗證 |
 | `/pstack:maintain-verification-skill` | 讓上述 skill 與 app 保持一致 |
@@ -223,6 +226,29 @@ Agent 存取 plugin 自己的資料夾時，不會跳出權限詢問。它的子
 - 使用者取消、內容過濾拒答時不會切換。TLS 憑證錯誤也不會，因為 OpenCode 不會把它交給 plugin 處理。
 - 如果其他 plugin（例如 oh-my-opencode-slim）已經換過模型，就不再介入。
 
+## 合併關卡
+
+在使用 pstack 的 session 中，代理不能合併自己沒驗證過的成果。Plugin 會擋下 `gh pr merge`，直到沒寫這段程式的 `pstack:verifier` 實際執行改動，並附上證據、記錄為通過。
+
+- 驗證結果只對當時的程式碼有效，內容變了就要重新驗證。只做 rebase、內容不變時保留結果，但 GitHub 上的檢查要重新通過。
+- 通過必須附上證據檔案：介面要截圖或錄影，命令列要終端機紀錄，其他要測試輸出。只有 lint 通過不算。
+- 證據存在 `~/.local/share/opencode2-pstack/`，不會上傳。`/pstack:evidence 12` 顯示 PR 12 的狀態和證據位置，不呼叫模型。
+- `/pstack:skip-gate 12 <原因>` 讓 PR 12 以目前的內容通過，只有你能執行。`/pstack:skip-gate push <原因>` 則放行一次推送到預設分支。
+- 你自己在 GitHub 或終端機做的合併，以及沒有使用 pstack 的 session，都不受影響。
+
+設定寫在 `~/.config/opencode/opencode2-pstack.jsonc`（所有專案），或專案裡的 `.opencode/opencode2-pstack.jsonc`（單一專案），以專案的值為準。專案設定讀取的是目標分支上的版本，所以 PR 不能替自己關掉關卡。
+
+```jsonc
+{
+  "gate": {
+    "merge": "block", // "warn" 只提醒你，"off" 完全不檢查
+    "uiDriver": "playwright" // 或 "browse"，使用 OpenCode Browse 擴充功能
+  }
+}
+```
+
+它的限制：plugin 只知道證據存在、沒有被換掉，不知道內容是不是真的，所以重要的改動請你自己看一下。代理如果把合併指令藏在腳本裡，仍可能繞過；要封住這一點，請在 GitHub 上也設定必過的檢查。目前只支援 GitHub，而且需要已登入的 `gh`。
+
 ## 運作方式
 
 pstack 是為 Cursor 寫的：它的 skills 會要求模型使用 Cursor 的工具、模型和自動化。這個 plugin 不改寫那些 skills，而是幾乎原封不動地載入，再附上一份 [adapter](./docs/adapter.md)，告訴模型每個 Cursor 名稱在 OpenCode 裡對應什麼。光靠文字說明做不到的部分，就由 plugin 的程式處理。
@@ -242,8 +268,8 @@ flowchart LR
   yours --> plugin
   subgraph opencode["OpenCode 裡"]
     skills["66 個 skills<br/>pstack:*"]
-    commands["68 個指令<br/>/pstack:how、/pstack:loop 等"]
-    agents["4 個子代理"]
+    commands["70 個指令<br/>/pstack:how、/pstack:loop 等"]
+    agents["5 個子代理"]
     hooks["Hooks<br/>adapter、備援、壓縮"]
   end
   plugin --> skills
