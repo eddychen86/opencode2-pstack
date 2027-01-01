@@ -51,6 +51,22 @@
 
 舊版的 `pstack-models.md` 在 `opencode2-pstack.jsonc` 建立之前仍然有效。`/pstack:setup-pstack` 會把裡面的角色移到 preset。
 
+## 在側邊欄查看狀態
+
+在終端機介面中，session 的側邊欄有一個 `pstack` 區塊。每個角色各有一種顏色，取自你的主題。它每兩秒向 server 讀取一次狀態，不會呼叫模型。
+
+| 內容 | 意思 |
+| --- | --- |
+| `● in use` | 這個 session 已載入 pstack 的指示。`○ not used yet` 表示還沒用過任何 pstack 指令、skill 或代理。`✗ error` 表示 server 上的 plugin 沒有回應，原因會顯示在下方 |
+| `Preset` | 這個 session 使用的 preset；與預設值不同時，也會列出預設值。點一下可以切換 |
+| `Mode` | 只在 session 是 coordinator，或專案正在執行 noodle 模式時顯示 |
+| `!` | 模型設定檔的問題，例如你沒有的模型或推理等級 |
+| `Roles` | 列出 preset 的每個角色。有子代理在執行某個角色時，下方會列出它的任務：正在做什麼，以及目前使用的模型和推理等級。換到備援後，顯示的就是備援模型。`+1 backup` 是剩下的備援數量。點任務可以打開它的 session |
+
+在 pstack 的 session 中，代理每次呼叫 `subagent` 都會註明角色，面板就依此分類。沒有註明時，如果只有一個角色從同一個模型開始，就採用那個角色。都無法判斷時，任務會列在角色之後，以代理的名稱為標題。
+
+點標題可以收合。終端機太窄時，以及在子代理的 session 中，OpenCode 不會顯示側邊欄。
+
 ## 換到備援模型的方式
 
 每一步的判斷請見[流程圖](./how-it-works.md#模型失敗時)。

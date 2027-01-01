@@ -90,6 +90,15 @@ test.concurrent("503: retries the first model, then moves on", async () => {
   expect(run.state).toBe("completed");
 }, 90_000);
 
+test.concurrent("the sidebar learns the role of a subagent from the call, else from its model", async () => {
+  const { parent, child } = await spawn("role", "alpha/ok-a");
+  const other = await spawn("no-role", "alpha/parent");
+  const named = await spawn("named-role", "alpha/parent role=hillclimb");
+  const ask = async () => (await opencode.api("POST", `/api/rpc/opencode2-pstack.status/read?${new URLSearchParams({ "location[directory]": opencode.project })}`, { input: { sessionID: parent, subagents: [child, other.child, named.child] } })).output;
+  const { working } = await until("the role", async () => { const now = await ask(); return now.working.length > 1 ? now : undefined; });
+  expect(working).toEqual([{ id: child, role: "judgment and prose" }, { id: named.child, role: "hillclimb" }]);
+}, 60_000);
+
 test.concurrent("429 with a ten-minute Retry-After: does not wait for it", async () => {
   const run = await delegate("limit", "alpha/http429-long");
   expect(run.calls).toEqual(["alpha/http429-long", "beta/ok-limit"]);

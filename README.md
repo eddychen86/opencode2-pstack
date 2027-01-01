@@ -71,7 +71,7 @@ Do not load this plugin next to another copy of pstack.
 
 ### Models and backups
 
-Choose a model and an effort for each role, in presets that you switch with `/pstack:preset`. When calls to a model fail, the same session goes on with its backup. [Set up your models](./docs/en/models.md).
+Choose a model and an effort for each role, in presets that you switch with `/pstack:preset`. When calls to a model fail, the same session goes on with its backup. The sidebar shows the preset, which roles are at work, and the model that each task really uses. [Set up your models](./docs/en/models.md).
 
 ### Merge gate
 

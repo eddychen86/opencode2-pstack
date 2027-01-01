@@ -14,6 +14,7 @@ The end-to-end tests cover:
 | Area | What they check |
 | --- | --- |
 | Install | The packed plugin installs, and every command loads its own skill |
+| Sidebar | The terminal draws the `pstack` box from the installed package, and it changes once pstack is in use |
 | Backups | 15 cases, such as a login error, a rate limit, a broken stream, a cancelled run, and a main session |
 | Names | Every command has the prefix, and your skills and commands of the same name stay yours |
 | Worktrees | A subagent starts inside the worktree its brief names, and a wrong path or the main checkout stops it before it runs |

@@ -17,7 +17,9 @@ import { createReport } from "./report.ts";
 import { type AvailableModel, COORDINATOR_ROLE, FALLBACK, findProblems, parseRoles, resolveChain } from "./models.ts";
 import { choosePreset, type Config, hasOnlySettings, parseConfig } from "./presets.ts";
 import { loadedSkills, resumeNote } from "./resume.ts";
+import { NO_ROLE, roleOf, roleOfCall, roleOfModel, withRole } from "./role.ts";
 import { createStart } from "./start.ts";
+import { type Question, STATUS, type Status } from "./status.ts";
 import { parseCommand, TODO_FILE } from "./tasks.ts";
 import { worktreeOf, worktreeProblem } from "./worktree.ts";
 import { eachHour } from "./weekly.ts";
@@ -88,6 +90,8 @@ export default Plugin.define({
       const text = existsSync(MODELS_FILE) ? readFileSync(MODELS_FILE, "utf8") : undefined;
       return text === undefined || hasOnlySettings(text) ? undefined : parseConfig(text, defaults.keys());
     };
+    const roleKey = (sessionID: string) => `role:${sessionID}`;
+    const noteRole = (sessionID: string, role: string) => ctx.storage.set(roleKey(sessionID), role);
     const presetKey = (sessionID: string) => `preset:${sessionID}`;
 
     /** The preset that the user chose for this session, or for the session that started it. */
@@ -104,27 +108,35 @@ export default Plugin.define({
       const config = readConfig();
       if (config) {
         const { name, roles, problems } = choosePreset(config, await chosenPreset(sessionID));
-        return { available, chosen: roles, preset: name, problems };
+        return { available, chosen: roles, preset: name, standard: config.preset, problems };
       }
       const chosen = existsSync(OLD_MODELS_FILE) ? parseRoles(readFileSync(OLD_MODELS_FILE, "utf8")) : new Map<string, string[]>();
       return { available, chosen, problems: [] };
     }
 
-    async function models(sessionID: string): Promise<string> {
-      const { available, chosen, preset, problems: configProblems } = await readModels(sessionID);
-      const describe = (entry: string) => {
-        const [first, ...rest] = resolveChain(entry, available);
-        return rest.length ? `${first} (if it fails: ${rest.join(", then ")})` : first;
-      };
+    /** Every role, with the models of each seat in the order to try them. */
+    async function seatsOf(sessionID: string) {
+      const { available, chosen, preset, standard, problems } = await readModels(sessionID);
       const roles = [...defaults].map(([role, slugs]) => [role, chosen.get(role) ?? slugs] as const);
       const extra = [COORDINATOR_ROLE, FALLBACK].flatMap((role) => (chosen.has(role) ? [[role, chosen.get(role)!] as const] : []));
-      const lines = [...roles, ...extra].map(([role, entries]) => `- ${role}: ${entries.map(describe).join(", ")}`);
+      return {
+        chosen,
+        preset,
+        standard,
+        problems: [...problems, ...findProblems(chosen, available)],
+        roles: [...roles, ...extra].map(([role, entries]) => ({ role, seats: entries.map((entry) => resolveChain(entry, available)) })),
+      };
+    }
+
+    async function models(sessionID: string): Promise<string> {
+      const { chosen, preset, problems, roles } = await seatsOf(sessionID);
+      const describe = ([first, ...rest]: string[]) => (rest.length ? `${first} (if it fails: ${rest.join(", then ")})` : first);
+      const lines = roles.map(({ role, seats }) => `- ${role}: ${seats.map(describe).join(", ")}`);
       const origin = preset
         ? `They come from the preset \`${preset}\` in the models file. The user switches with \`/pstack:preset\`.`
         : chosen.size
           ? `They come from \`${OLD_MODELS_FILE}\`, the models file of an earlier version. It counts until the models file exists.`
           : "The user has not run `/pstack:setup-pstack`, so these are the skill defaults.";
-      const problems = [...configProblems, ...findProblems(chosen, available)];
       const report = problems.length ? `\n\nTell the user about these problems in the models file:\n\n${problems.map((problem) => `- ${problem}`).join("\n")}` : "";
       return `Role models. ${origin}\n\n${lines.join("\n")}${report}`;
     }
@@ -146,7 +158,7 @@ export default Plugin.define({
       if (model.includes("/")) return model;
       const { model: own } = await ctx.session.get({ sessionID });
       return own && toRef(own);
-    });
+    }, noteRole);
     const workerRules = join(PSTACK, "skills/poteto-mode/worker.md");
 
     const prevention = createPrevention(ctx, {
@@ -314,6 +326,8 @@ export default Plugin.define({
       if ([VERIFIER, COORDINATOR, SCOUT].includes(agent)) for (const name of WRITE_TOOLS) delete tools[name];
       if (agent !== COORDINATOR && (await rootOf(sessionID)).agent !== COORDINATOR) delete tools[LOG];
       if (agent !== SCOUT && !(await recordsMistakes(sessionID))) delete tools[MISTAKE];
+      // A field is harder to forget than a line in the brief. `execute.before` copies it into the brief.
+      if (tools.subagent && (await active(sessionID))) tools.subagent.input = withRole(tools.subagent.input, await roleNames(sessionID));
     });
 
     const commands: CommandDefinition[] = skills.map((skill) => ({
@@ -573,7 +587,23 @@ export default Plugin.define({
       if ((await where()) !== target) throw new Error(`pstack did not start the subagent: OpenCode did not move it to \`${path}\`.`);
     }
 
+    const roleNames = async (sessionID: string) => {
+      const { chosen } = await readModels(sessionID);
+      return [...new Set([...defaults.keys(), ...chosen.keys()])].filter((role) => role !== FALLBACK && role !== COORDINATOR_ROLE);
+    };
+
+    /** Keeps the role of a subagent for the sidebar: the one in its brief, else the only one that starts on its model. */
+    async function findRole(sessionID: string, brief: string) {
+      const { parentID, model } = await ctx.session.get({ sessionID });
+      if (!parentID || !(await active(parentID))) return;
+      const { roles } = await seatsOf(parentID);
+      const named = roleOf(brief, roles.map(({ role }) => role));
+      const role = named ?? ((await ctx.storage.get(roleKey(sessionID))) ? undefined : roleOfModel(model && toRef(model), roles));
+      if (role) await noteRole(sessionID, role);
+    }
+
     await ctx.session.hook("prompt", async ({ sessionID, prompt }) => {
+      await findRole(sessionID, prompt.text).catch((error) => console.error("pstack role:", error));
       const worktree = worktreeOf(prompt.text);
       if (worktree) {
         const { parentID } = await ctx.session.get({ sessionID });
@@ -624,6 +654,24 @@ export default Plugin.define({
       });
     });
 
+    /** What the sidebar of the terminal shows. */
+    async function status({ sessionID, subagents }: Question): Promise<Status> {
+      const { chosen, preset, standard, problems, roles } = await seatsOf(sessionID);
+      const { agent } = await ctx.session.get({ sessionID });
+      const mode = (await noodle.covers(sessionID)) ? "noodle" : agent === COORDINATOR ? "coordinator" : undefined;
+      return {
+        active: await active(sessionID),
+        ...(mode ? { mode } : {}),
+        ...(preset ? { preset } : {}),
+        ...(standard ? { standard } : {}),
+        source: preset ? "preset" : chosen.size ? "old file" : "defaults",
+        roles,
+        working: (await Promise.all(subagents.map(async (id) => ({ id, role: await ctx.storage.get(roleKey(id)) })))).filter((item): item is { id: string; role: string } => typeof item.role === "string"),
+        problems,
+      };
+    }
+    await ctx.rpc.register(STATUS, { read: (input) => status(input as Question) });
+
     /** An installed copy of the same pstack skill is not a clash. */
     const isForeign = (skill: Source, installed?: { content: string }) => installed !== undefined && installed.content.trim() !== skill.body;
 
@@ -640,6 +688,8 @@ export default Plugin.define({
         if (typeof agent === "string" && AGENTS.includes(PREFIX + agent) && !(await ctx.agent.list()).data.some((item) => item.id === agent)) {
           event.input = { ...(event.input as object), agent: PREFIX + agent };
         }
+        const role = roleOfCall(await ctx.session.context({ sessionID }), event.id);
+        if (role && role !== NO_ROLE) event.input = { ...(event.input as object), prompt: `Role: ${role}\n${prompt}` };
         const worktree = typeof prompt === "string" && worktreeOf(prompt);
         const problem = worktree && worktreeProblem(worktree);
         const { agent: chosen, sessionID: resumed } = event.input as { agent?: string; sessionID?: string };

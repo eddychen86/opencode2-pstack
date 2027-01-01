@@ -10,7 +10,8 @@ async function run(route: object, input?: string) {
     client: { session: { command: async ({ name, text }: any) => did.push(`${name} "${text}"`) } },
     data: { session: { get: () => ({ location }), form: { invalidate: (_: string, at: unknown) => did.push(`invalidate ${at === location}`), sync: async (_: string, at: unknown) => did.push(`sync ${at === location}`) } } },
     keymap: { layer: (make: () => unknown) => (layer = make()) },
-    ui: { router: { current: () => route }, toast: { show: ({ message }: any) => did.push(message) } },
+    storage: { store: (_: string, { initial }: any) => [initial, async () => {}] },
+    ui: { slot: () => () => {}, router: { current: () => route }, toast: { show: ({ message }: any) => did.push(message) } },
   } as any);
   await layer.commands[0].run(input);
   return did;
